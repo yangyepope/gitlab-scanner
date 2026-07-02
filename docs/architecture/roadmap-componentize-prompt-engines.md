@@ -50,7 +50,7 @@ class Stage(Protocol):
 
 | # | 任务 | 大小 | 依赖 |
 |---|---|---|---|
-| A1 | 抽 `Stage` Protocol + `ScanContext` dataclass + `Pipeline` runner(顺序/并行 driver)— 不改任何行为,纯重构 | M | — |
+| A1 | 抽 `Stage` Protocol + `ScanContext` dataclass + `Pipeline` runner(顺序/并行 driver)— 不改任何行为,纯重构 **✅ 已完成(FEAT-006,2026-07-02)** | M | — |
 | A2 | 把现有 7 个引擎包成 Stage(thin adapter,delegating to `ScanEngine.scan`)| M | A1 |
 | A3 | 把 pre-scan 4 步(dep / artifact / knowledge / llm-detect)也包成 Stage | S | A1 |
 | A4 | `pipeline.yml` loader + `when:` 条件表达式(简单 expr,不要 jinja)| M | A1 |

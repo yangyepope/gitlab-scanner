@@ -170,13 +170,17 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 每次进行功能新增、功能优化、Bug 修复时,除了 `docs/changelog/` 的变更日志外,还必须在 `docs/features/` 下维护对应的功能设计文档:
 
-- **新功能**:在 `docs/features/` 下新建 `{功能名}.md`,包含:
+**母版:[docs/features/_TEMPLATE.md](docs/features/_TEMPLATE.md)。新建功能文档一律复制母版改写,不要凭记忆手搓小节。**
+
+- **新功能**:复制 `_TEMPLATE.md` 为 `docs/features/{功能名}.md`,填齐母版各小节:
   - 需求背景
   - 数据结构 / 数据库设计(表结构 / 字段 / Alembic 迁移文件路径)
-  - 接口列表(路径 / 方法 / 参数 / 返回值)
-  - 与其他模块/扫描引擎的交互说明
-  - 影响范围
-- **功能优化 / 修改**:更新对应的 `docs/features/{功能名}.md`,追加修改记录。
+  - 配置项(Settings 字段 + 默认值,须与 `.env.example` 对齐)
+  - 接口列表(路径 / 方法 / 参数 / 返回值 / 鉴权)
+  - 与其他模块 / 扫描引擎的交互说明(含失败降级行为)
+  - 影响范围 / 验证方式
+  - **不适用的小节写"无",不删小节**("无 DB 变更"本身是信息)。
+- **功能优化 / 修改**:更新对应的 `docs/features/{功能名}.md`,在文末《修改记录》追加一行,不新建文档。
 - **接口变更**:同步更新相关文档的接口部分。
 - **数据结构变更**:文档中标注 Alembic 迁移文件路径和字段说明。
 

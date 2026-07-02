@@ -332,3 +332,68 @@ def test_orphan_tmp_cleaned_at_startup(tmp_path) -> None:
     assert not (repos / "abc.tar.gz.tmp").exists()
     assert not (repos / "abc.tmp").exists()
     assert not (repos / "bbb").exists()
+
+
+# ── resolve_project (admin-trigger GitLab resolution) ────────────────
+
+
+def _mock_client(handler) -> httpx.AsyncClient:
+    return httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+
+def test_repo_url_to_path_variants() -> None:
+    f = src_module._repo_url_to_path
+    assert f("http://code.paraview.cn/aigs/middleground/sts.git") == "aigs/middleground/sts"
+    assert f("https://host/x.git") == "x"
+    assert f("http://host/a/b/") == "a/b"
+    assert f("http://host") is None
+
+
+async def test_resolve_project_no_token_returns_none() -> None:
+    # No token → don't even try; caller degrades to cached-sha-only.
+    assert await src_module.resolve_project(
+        "http://h/g/p.git", "main", access_token="",
+    ) == (None, None)
+
+
+async def test_resolve_project_success() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/repository/commits"):
+            assert request.url.params.get("ref_name") == "main"
+            return httpx.Response(200, json=[{"id": "abc123"}])
+        assert request.headers.get("PRIVATE-TOKEN") == "tok"
+        return httpx.Response(200, json={"id": 42})
+
+    async with _mock_client(handler) as c:
+        pid, sha = await src_module.resolve_project(
+            "http://code/aigs/mg/sts.git", "main",
+            access_token="tok", gitlab_url="http://code", client=c,
+        )
+    assert pid == 42 and sha == "abc123"
+
+
+async def test_resolve_project_404_degrades() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404, json={"message": "404 Project Not Found"})
+
+    async with _mock_client(handler) as c:
+        assert await src_module.resolve_project(
+            "http://code/x.git", "main",
+            access_token="tok", gitlab_url="http://code", client=c,
+        ) == (None, None)
+
+
+async def test_resolve_project_head_failure_keeps_id() -> None:
+    # project resolves but commit lookup fails → (id, None): a sha must be
+    # supplied by the caller, but at least the project id is usable.
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/repository/commits"):
+            return httpx.Response(500)
+        return httpx.Response(200, json={"id": 7})
+
+    async with _mock_client(handler) as c:
+        pid, sha = await src_module.resolve_project(
+            "http://code/x.git", "main",
+            access_token="tok", gitlab_url="http://code", client=c,
+        )
+    assert pid == 7 and sha is None

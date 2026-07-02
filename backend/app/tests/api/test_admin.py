@@ -16,6 +16,7 @@ from app.db import (
     AIPlanRunRow,
     Base,
     FindingRow,
+    FindingVerdictRow,
     ScanRunRow,
     make_sqlite_engine,
 )
@@ -467,3 +468,45 @@ def test_verifier_stats_zero_when_no_ai_runs(client: TestClient) -> None:
     assert body["confirmed"] == 0
     assert body["no_verifier"] == 2
     assert body["fp_suppression_rate"] == 0.0
+
+
+async def test_finding_review_stats(app_with_data, client: TestClient) -> None:
+    """DISC-002 / FEAT-004: post_process verdict aggregation."""
+    factory = app_with_data.state.session_factory
+    now = datetime.now()
+    async with factory() as s:
+        f_fp = FindingRow(
+            dedup_key="aam-rev-fp", service_name="aam-parent", engine="semgrep",
+            rule_id="r.fp", severity="HIGH", file_path="A.java", line_number=1,
+            first_seen_at=now, last_seen_at=now, first_seen_sha="s", last_seen_sha="s",
+            status="closed", closed_reason="ai_false_positive", closed_by="ai_review",
+            closed_at=now,
+        )
+        f_tp = FindingRow(
+            dedup_key="aam-rev-tp", service_name="aam-parent", engine="codeql",
+            rule_id="r.tp", severity="MEDIUM", file_path="B.java", line_number=2,
+            first_seen_at=now, last_seen_at=now, first_seen_sha="s", last_seen_sha="s",
+            status="open",
+        )
+        s.add_all([f_fp, f_tp])
+        await s.flush()
+        s.add_all([
+            FindingVerdictRow(finding_id=f_fp.id, verdict="false_positive",
+                confidence="high", layer="post_process", is_current=True, created_at=now),
+            FindingVerdictRow(finding_id=f_tp.id, verdict="true_positive",
+                confidence="high", layer="post_process", is_current=True, created_at=now),
+        ])
+        await s.commit()
+
+    r = client.get(
+        "/api/admin/finding-review-stats?service=aam-parent", headers=HEADERS,
+    )
+    assert r.status_code == 200
+    b = r.json()
+    assert b["total_reviewed"] == 2
+    assert b["false_positive"] == 1 and b["true_positive"] == 1
+    assert b["auto_closed"] == 1
+    assert b["fp_by_confidence"]["high"] == 1
+    assert b["fp_rate"] == 0.5
+    assert b["by_engine"]["semgrep"] == {"reviewed": 1, "fp": 1, "closed": 1}
+    assert b["by_engine"]["codeql"]["reviewed"] == 1

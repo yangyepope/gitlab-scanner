@@ -26,6 +26,7 @@ import os
 import shutil
 import tarfile
 from pathlib import Path
+from urllib.parse import quote
 
 import httpx
 from tenacity import (
@@ -41,6 +42,80 @@ from app.models import ServiceChange
 logger = logging.getLogger(__name__)
 
 READY_SENTINEL = ".ready"
+
+
+# ── GitLab project resolution (for admin-triggered scans) ──────────────
+
+
+def _repo_url_to_path(repo_url: str) -> str | None:
+    """`http://host/group/sub/proj.git` → `group/sub/proj` (namespace path).
+
+    Returns None if the URL has no path component.
+    """
+    after_scheme = repo_url.split("://", 1)[-1]
+    if "/" not in after_scheme:
+        return None
+    path = after_scheme.split("/", 1)[1].rstrip("/")
+    if path.endswith(".git"):
+        path = path[:-4]
+    return path or None
+
+
+async def resolve_project(
+    repo_url: str,
+    ref: str,
+    *,
+    gitlab_url: str | None = None,
+    access_token: str | None = None,
+    client: httpx.AsyncClient | None = None,
+) -> tuple[int | None, str | None]:
+    """Resolve `(project_id, head_sha)` for a repo via the GitLab API.
+
+    Used by admin-triggered scans, which (unlike webhooks) have no GitLab
+    payload to source the numeric project id + commit sha from. Best-effort:
+    returns `(None, None)` when no token is configured or any lookup fails —
+    the caller then degrades (a manual scan only works against an already-
+    cached sha). Never raises.
+    """
+    token = access_token if access_token is not None else settings.GITLAB_ACCESS_TOKEN
+    if not token:
+        return None, None
+    path = _repo_url_to_path(repo_url)
+    if not path:
+        return None, None
+
+    base = (gitlab_url or settings.GITLAB_URL).rstrip("/")
+    encoded = quote(path, safe="")
+    headers = {"PRIVATE-TOKEN": token}
+    owns = client is None
+    c = client or httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=10.0))
+    try:
+        proj = await c.get(f"{base}/api/v4/projects/{encoded}", headers=headers)
+        if proj.status_code != 200:
+            logger.warning(
+                "resolve project: %s → HTTP %d (source pull will need a cached sha)",
+                path, proj.status_code,
+            )
+            return None, None
+        project_id = proj.json().get("id")
+        project_id = int(project_id) if project_id is not None else None
+
+        head_sha: str | None = None
+        commits = await c.get(
+            f"{base}/api/v4/projects/{encoded}/repository/commits",
+            params={"ref_name": ref, "per_page": 1}, headers=headers,
+        )
+        if commits.status_code == 200:
+            rows = commits.json()
+            if isinstance(rows, list) and rows:
+                head_sha = rows[0].get("id")
+        return project_id, head_sha
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        logger.warning("resolve project failed for %s: %s", path, exc)
+        return None, None
+    finally:
+        if owns:
+            await c.aclose()
 
 
 # ── Exceptions ─────────────────────────────────────────────────────────

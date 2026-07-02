@@ -13,6 +13,7 @@ Endpoints:
   GET   /api/v1/admin/services/{name}/scan-runs — scan history per service
   POST  /api/v1/admin/scan                  — trigger scan-on-demand
   GET   /api/v1/admin/stats                 — dashboard totals
+  GET   /api/v1/admin/finding-review-stats  — AI post-process review effect
 """
 from __future__ import annotations
 
@@ -33,10 +34,12 @@ from app.api.deps import (
 from app.db.models import (
     FindingInterfaceLinkRow,
     FindingRow,
+    FindingVerdictRow,
     ScanRunRow,
     ServiceInterfaceRow,
 )
 from app.models import ChangeEvent, ServiceChange
+from app.services.source import resolve_project
 from app.services.findings.writer import (
     CloseReasonLiteral,
     close_finding,
@@ -656,12 +659,28 @@ async def trigger_scan(
     # Synthetic event — admin-triggered scans don't have a real GitLab push.
     # We use `event_type='push'` so it matches existing dispatch logic,
     # but mark the actor as 'admin' so it's distinguishable in logs.
-    # Use microsecond precision so back-to-back operator clicks don't
-    # collide on the coordinator's dedup_key (service@sha).
-    sha = payload.sha or "manual-" + datetime.now().strftime("%Y%m%d%H%M%S%f")
+    #
+    # Unlike webhooks, we have no payload to source project_id + commit sha
+    # from, so resolve them via the GitLab API (needs GITLAB_ACCESS_TOKEN).
+    # On failure (no token / lookup error) we degrade to project_id=0 + a
+    # unique `manual-<ts>` sha — that only pulls if the sha is already
+    # cached, but keeps back-to-back clicks from colliding on dedup_key.
+    resolved_id, head_sha = await resolve_project(svc.repo_url, payload.ref)
+    if resolved_id is None:
+        logger.warning(
+            "admin scan: could not resolve GitLab project for %s (no token / "
+            "lookup failed) — source pull will only work for a cached sha",
+            svc.name,
+        )
+    project_id = resolved_id if resolved_id is not None else 0
+    sha = (
+        payload.sha
+        or head_sha
+        or "manual-" + datetime.now().strftime("%Y%m%d%H%M%S%f")
+    )
     event = ChangeEvent(
         event_type="push",
-        project_id=0,    # not a real GitLab project — admin trigger
+        project_id=project_id,
         repo_url=svc.repo_url,
         ref=payload.ref,
         before_sha=None,
@@ -974,4 +993,74 @@ async def verifier_stats(
         no_verifier=no_verifier,
         fp_suppression_rate=round(rate, 4),
         by_category=by_cat,
+    )
+
+
+class FindingReviewStats(BaseModel):
+    total_reviewed: int                       # findings with a current post_process verdict
+    false_positive: int
+    true_positive: int
+    needs_review: int
+    fp_by_confidence: dict[str, int]          # {high, medium, low} among FP verdicts
+    auto_closed: int                          # closed_reason=ai_false_positive
+    fp_rate: float                            # false_positive / total_reviewed
+    by_engine: dict[str, dict[str, int]]      # {semgrep: {reviewed, fp, closed}}
+
+
+@router.get("/finding-review-stats", response_model=FindingReviewStats)
+async def finding_review_stats(
+    sessions: SessionFactoryDep,
+    service: str | None = Query(default=None),
+) -> FindingReviewStats:
+    """AI post-process 复核效果统计(DISC-002 / FEAT-004)。
+
+    读取 `layer=post_process` 的当前裁决,按 verdict / confidence / engine
+    聚合,给出 FP 率与自动关闭数。与 `verifier-stats`(scan 层 AI 自证)
+    互补——本端点看的是**工具引擎 finding** 的 AI 复核。
+    """
+    async with sessions() as session:
+        stmt = (
+            select(FindingVerdictRow, FindingRow)
+            .join(FindingRow, FindingRow.id == FindingVerdictRow.finding_id)
+            .where(
+                FindingVerdictRow.layer == "post_process",
+                FindingVerdictRow.is_current.is_(True),
+            )
+        )
+        if service:
+            stmt = stmt.where(FindingRow.service_name == service)
+        rows = (await session.execute(stmt)).all()
+
+    total = len(rows)
+    fp = tp = needs = auto_closed = 0
+    fp_conf = {"high": 0, "medium": 0, "low": 0}
+    by_engine: dict[str, dict[str, int]] = {}
+
+    for verdict, finding in rows:
+        eng = by_engine.setdefault(
+            finding.engine or "unknown", {"reviewed": 0, "fp": 0, "closed": 0}
+        )
+        eng["reviewed"] += 1
+        if verdict.verdict == "false_positive":
+            fp += 1
+            eng["fp"] += 1
+            if verdict.confidence in fp_conf:
+                fp_conf[verdict.confidence] += 1
+        elif verdict.verdict == "true_positive":
+            tp += 1
+        else:
+            needs += 1
+        if finding.closed_reason == "ai_false_positive":
+            auto_closed += 1
+            eng["closed"] += 1
+
+    return FindingReviewStats(
+        total_reviewed=total,
+        false_positive=fp,
+        true_positive=tp,
+        needs_review=needs,
+        fp_by_confidence=fp_conf,
+        auto_closed=auto_closed,
+        fp_rate=round(fp / total, 4) if total else 0.0,
+        by_engine=by_engine,
     )

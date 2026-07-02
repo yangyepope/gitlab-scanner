@@ -60,6 +60,16 @@ engines 并发 → finding 落库 → 互证(ADR-0016)→ 【复核 pass(本功�
 | `AI_FINDING_REVIEW_CONCURRENCY` | 3 | 并发上限 |
 | `AI_FINDING_REVIEW_AUTOCLOSE_CONFIDENCE` | high | ≥ 此置信度的 FP 才自动关闭 |
 
+## 观测接口
+
+`GET /api/v1/admin/finding-review-stats?service=<可选>`(X-Admin-Token)——聚合 `layer=post_process` 当前裁决:
+
+- `total_reviewed` / `false_positive` / `true_positive` / `needs_review`
+- `fp_by_confidence`(high/medium/low)、`auto_closed`(`closed_reason=ai_false_positive`)、`fp_rate`
+- `by_engine`:每引擎 `{reviewed, fp, closed}`
+
+与 `verifier-stats`(scan 层 AI 自证)互补:本端点看**工具引擎 finding** 的复核效果,用于长期观测 FP 率、校准 `AI_FINDING_REVIEW_AUTOCLOSE_CONFIDENCE`。
+
 ## 影响范围
 
 默认关,不影响现有扫描。开启后仅对 SAST 代码类 finding 追加 `post_process` 裁决 + 高置信 FP 自动关闭;CVE/密钥/AI 自身 finding 不受影响。
@@ -67,3 +77,4 @@ engines 并发 → finding 落库 → 互证(ADR-0016)→ 【复核 pass(本功�
 ## 修改记录
 
 - 2026-07-01(FEAT-004):新建本功能与文档。
+- 2026-07-02(FEAT-005):新增 `GET /admin/finding-review-stats` 观测端点(见上"观测接口"节)。
