@@ -42,7 +42,13 @@ aam-parent 625 条 finding → 600 组、**high=0、cross_type=0**。三个叠�
 
 ### P2 — CodeQL JVM heap 无配置
 
+> **已处理 + 诊断修正 [FIX-004](FIX-004-codeql-ram-knob.md)**:活体验证推翻原判断——`--ram` 不设 -Xmx,堆那行是**非致命性能警告**,安全套件本就正常;rc=2 真因是 **call-graph.ql 与 codeql 2.25.6 不兼容(`UNSUPPORTED_KIND: Table`)**,且因 memory provider 主力而无害。已加 `CODEQL_RAM_MB` 可调旋钮(default 0=auto,不强制)。新遗留见下。
+
 实扫日志:AI-scope CodeQL 备胎查询失败 `rc=2 max heap size is only 1800 MB`(容器默认)。memory 主力在时无感,但 memory 匹配不到 handler 落到 CodeQL 时即失败 → 实际降级到整文件 Stub。修法:新增 `CODEQL_RAM_MB` 配置,传 `--ram` 给 codeql 命令(engine + provider 两处调用点走同一配置)。
+
+### P2 — CodeQL call-graph.ql 与 codeql 2.25.6 不兼容(FIX-004 实测发现)
+
+`ai/codeql_provider` 的 `data/codeql_queries/java/call-graph.ql` 在 codeql 2.25.6 报 `Unknown kind "Table" [UNSUPPORTED_KIND]` → 该 provider 恒失败降级 Stub。**当前无害**(Java/Kotlin 调用链由 MemoryCallGraphProvider 主力覆盖)。后续二选一:更新查询元数据适配新版 select 语法,或退役 CodeQL 调用链 provider(memory 已覆盖)。低优先级。
 
 ### P2 — scan 层 verifier 结果存储双轨
 

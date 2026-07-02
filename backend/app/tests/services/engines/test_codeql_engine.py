@@ -376,3 +376,20 @@ async def test_absolute_paths_normalized_to_relative(tmp_path: Path) -> None:
     result = await engine.scan(tmp_path, service_name="demo")
     [f] = result.findings
     assert f.file_path == "src/X.java"
+
+
+# ── codeql_ram_args (CODEQL_RAM_MB, FIX/P2) ──────────────────────────
+
+
+def test_codeql_ram_args_omitted_when_zero(monkeypatch) -> None:
+    from app.core.config import settings
+    from app.services.engines import codeql_database
+    monkeypatch.setattr(settings, "CODEQL_RAM_MB", 0)
+    assert codeql_database.codeql_ram_args() == []
+
+
+def test_codeql_ram_args_present_when_set(monkeypatch) -> None:
+    from app.core.config import settings
+    from app.services.engines import codeql_database
+    monkeypatch.setattr(settings, "CODEQL_RAM_MB", 4096)
+    assert codeql_database.codeql_ram_args() == ["--ram=4096"]

@@ -35,6 +35,7 @@ from app.services.findings import FindingInput
 from ._base import ScanResult, SubprocessRunner, default_runner
 from .codeql_database import (
     CodeQLDatabaseBuilder,
+    codeql_ram_args,
     default_builder,
     is_codeql_supported,
 )
@@ -188,6 +189,7 @@ class CodeQLEngine:
                 f"--output={sarif_path}",
                 "--quiet",
                 "--no-rerun",
+                *codeql_ram_args(),
             ]
             logger.info(
                 "codeql: running suite %s on %s (lang=%s)",

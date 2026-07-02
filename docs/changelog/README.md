@@ -18,6 +18,7 @@
 - [FIX-001 admin 手动触发无法拉源码](FIX-001-admin-trigger-project-id.md) — project_id 写死 0 + manual 假 sha → 触发时经 GitLab API 解析真实 project_id/HEAD sha,无 token 降级缓存复用
 - [FIX-002 互证身份字段失效](FIX-002-cwe-normalize-spotbugs-path.md) — CWE 补零归一化到 upsert 唯一入口 + spotbugs 包路径解析为仓库相对;实测 aam-parent cross_type=0 主因是真无共址,修复为预防性
 - [FIX-003 Alembic 未接管部署](FIX-003-alembic-deploy-bootstrap.md) — 镜像补 alembic.ini + psycopg2 + entrypoint 幂等 bootstrap(既有库 stamp / 新库 upgrade),迁移终于在生产生效
+- [FIX-004 CodeQL --ram 旋钮 + P2 误诊修正](FIX-004-codeql-ram-knob.md) — 活体验证推翻"heap 导致失败":堆警告非致命、rc=2 真因是 call-graph.ql 与 codeql 2.25.6 不兼容(memory 主力故无害);加 default-off 的 CODEQL_RAM_MB 旋钮
 
 ## OPS — 运维操作
 

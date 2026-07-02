@@ -34,7 +34,7 @@ from app.core.config import settings
 from app.db.models import ServiceInterfaceRow
 
 from .._base import SubprocessRunner, default_runner
-from ..codeql_database import CodeQLDatabaseBuilder, default_builder
+from ..codeql_database import CodeQLDatabaseBuilder, codeql_ram_args, default_builder
 from .scope import ReachableMethod
 
 logger = logging.getLogger(__name__)
@@ -146,6 +146,7 @@ class CodeQLCallGraphProvider:
             "--output=-",
             "--quiet",
             "--no-rerun",
+            *codeql_ram_args(),
         ]
         logger.info("CodeQL: running query %s against %s", query_path.name, db_path)
         try:

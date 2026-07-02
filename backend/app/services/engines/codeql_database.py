@@ -81,6 +81,16 @@ def is_codeql_supported(language: str) -> bool:
     return language in _LANGUAGE_TO_CODEQL
 
 
+def codeql_ram_args() -> list[str]:
+    """`--ram=<MB>` when CODEQL_RAM_MB > 0, else [] (CodeQL auto-detect).
+
+    Shared by DB create/analyze call sites so heap sizing is configured in
+    one place (see settings.CODEQL_RAM_MB).
+    """
+    mb = settings.CODEQL_RAM_MB
+    return [f"--ram={mb}"] if mb and mb > 0 else []
+
+
 def _is_finalized(db_path: Path) -> bool:
     """A CodeQL DB is queryable only after `codeql database finalize` runs.
     The finalize step writes the QL evaluator's working files under
@@ -167,6 +177,7 @@ class CodeQLDatabaseBuilder:
             f"--source-root={code_root}",
             "--overwrite",
             "--quiet",
+            *codeql_ram_args(),
         ]
         # For Java (and Kotlin, which CodeQL bundles under java), use
         # our hardened mvn invocation instead of CodeQL's default

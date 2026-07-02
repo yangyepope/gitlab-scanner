@@ -171,6 +171,16 @@ class Settings(BaseSettings):
     # swap to a smaller suite (e.g. `java-code-scanning.qls`) via
     # CODEQL_SECURITY_SUITE_JAVA.
     CODEQL_QUERY_TIMEOUT_SECONDS: int = Field(default=1800, ge=10)
+    # Soft memory budget (MB) passed to `codeql database create/analyze`
+    # via --ram ("try hard to keep footprint below"). 0 = omit (CodeQL
+    # auto-sizes from host RAM — the right default on an unconstrained
+    # container). Set explicitly on cgroup-limited hosts where CodeQL
+    # mis-detects available memory. NOTE: --ram does NOT directly set JVM
+    # -Xmx; the "max heap size is only 1800 MB / not caching stages"
+    # message is a NON-FATAL perf warning (query-stage caching disabled)
+    # and only clears at a high --ram (~8 GB), so we don't force one —
+    # OOM risk under concurrency outweighs the caching speedup.
+    CODEQL_RAM_MB: int = Field(default=0, ge=0)
     # If codeql binary is missing, fall back to StubCallGraphProvider so the
     # AI engine still produces something (just file-scoped, not call-graph).
     CODEQL_OPTIONAL: bool = True
