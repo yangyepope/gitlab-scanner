@@ -52,6 +52,8 @@ aam-parent 625 条 finding → 600 组、**high=0、cross_type=0**。三个叠�
 
 ### P2 — scan 层 verifier 结果存储双轨
 
+> **已修复 [REFACTOR-001](REFACTOR-001-verifier-verdict-unification.md)**:scan 裁决改写 `finding_verdicts(layer='scan')`,verifier-stats 改查表,加性回填迁移;`raw_output['verifier']` 不再作为写入/查询源。
+
 scan 层 AI 自证结果存在 `raw_output['verifier']`(JSON 内嵌),post_process 存 `finding_verdicts` 表——同类信息两套存储,`verifier-stats` 端点只能解析 JSON。长期应统一到 `finding_verdicts(layer='scan')`(schema 本就预留),消除双轨;涉及 AIEngine 写入路径 + verifier-stats 改查表,建议单独 PR。
 
 ### P3 — 路线图既定后续(顺序已定,不重复论证)

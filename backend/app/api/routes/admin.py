@@ -978,29 +978,39 @@ async def verifier_stats(
 ) -> VerifierStats:
     """AI verifier 效果统计 — refuted vs confirmed by category, FP suppression rate.
 
-    Reads `raw_output->'verifier'` JSON on AI findings (engine like 'ai_%').
-    Only includes findings that actually went through verifier — older
-    findings without verifier metadata fall into `no_verifier` bucket.
+    Sources from `finding_verdicts(layer="scan", is_current)` joined to AI
+    findings (engine like 'ai_%'). Findings without a scan verdict (verify
+    off, or scanned before verdicts were tabled) fall into `no_verifier`.
+    (Replaced the legacy raw_output['verifier'] JSON read — single source of
+    truth now lives in finding_verdicts.)
     """
     async with sessions() as session:
         stmt = select(FindingRow).where(FindingRow.engine.like("ai_%"))
         if service:
             stmt = stmt.where(FindingRow.service_name == service)
         rows = (await session.scalars(stmt)).all()
+        scan_verdicts = {
+            v.finding_id: v
+            for v in (await session.scalars(
+                select(FindingVerdictRow).where(
+                    FindingVerdictRow.finding_id.in_([r.id for r in rows]),
+                    FindingVerdictRow.layer == "scan",
+                    FindingVerdictRow.is_current.is_(True),
+                )
+            )).all()
+        } if rows else {}
 
     total = len(rows)
     refuted_h = refuted_m = refuted_l = confirmed = no_verifier = 0
     by_cat: dict[str, dict[str, int]] = {}
 
     for r in rows:
-        ver = None
-        if isinstance(r.raw_output, dict):
-            ver = r.raw_output.get("verifier")
-        if not isinstance(ver, dict):
+        v = scan_verdicts.get(r.id)
+        if v is None:
             no_verifier += 1
             continue
-        refuted = bool(ver.get("refuted", False))
-        confidence = str(ver.get("confidence", "")).lower()
+        refuted = v.verdict == "false_positive"
+        confidence = (v.confidence or "").lower()
         if refuted:
             if confidence == "high":
                 refuted_h += 1

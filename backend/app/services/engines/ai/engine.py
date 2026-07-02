@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.core.config import settings
 from app.db.models import ServiceInterfaceRow
 from app.services.engines.semgrep import ScanResult
-from app.services.findings import FindingInput
+from app.services.findings import FindingInput, ScanVerdictInput
 from app.services.knowledge import build_ai_context
 from app.services.rules import (
     RulesRegistry,
@@ -625,13 +625,14 @@ class AIEngine:
                         vr.confidence, vr.reason[:150],
                     )
                     continue
-                # Attach verifier metadata so DB row preserves it
-                if isinstance(f.raw_output, dict):
-                    f.raw_output["verifier"] = {
-                        "refuted": vr.refuted,
-                        "reason": vr.reason,
-                        "confidence": vr.confidence,
-                    }
+                # Carry the verifier verdict to RealScanner, which writes it
+                # to finding_verdicts(layer="scan") after upsert — single
+                # source of truth (replaces the old raw_output['verifier']).
+                f.scan_verdict = ScanVerdictInput(
+                    verdict="false_positive" if vr.refuted else "true_positive",
+                    confidence=vr.confidence,
+                    reasoning=vr.reason,
+                )
                 survivors.append(f)
             return survivors
 

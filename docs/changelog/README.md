@@ -32,4 +32,4 @@ _(无)_
 
 ## REFACTOR — 重构优化
 
-_(无)_
+- [REFACTOR-001 verifier 结果统一到 finding_verdicts](REFACTOR-001-verifier-verdict-unification.md) — 消除 raw_output['verifier'] 与 finding_verdicts 双轨:scan 裁决改写表(单一数据源),verifier-stats 改查表,加性回填迁移

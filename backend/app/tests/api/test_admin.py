@@ -537,3 +537,27 @@ async def test_findings_expose_current_verdict(app_with_data, client: TestClient
     # Detail carries it too.
     detail = client.get("/api/admin/findings/1", headers=HEADERS).json()
     assert detail["current_verdict"]["confidence"] == "medium"
+
+
+async def test_verifier_stats_reads_scan_verdicts_from_table(
+    app_with_data, client: TestClient
+) -> None:
+    """verifier-stats now sources from finding_verdicts(layer='scan'),
+    not raw_output['verifier']."""
+    factory = app_with_data.state.session_factory
+    now = datetime.now()
+    async with factory() as s:
+        # finding 1 (ai_sonnet): refuted low; finding 2 (ai_sonnet): confirmed.
+        s.add_all([
+            FindingVerdictRow(finding_id=1, verdict="false_positive",
+                confidence="low", layer="scan", is_current=True, created_at=now),
+            FindingVerdictRow(finding_id=2, verdict="true_positive",
+                confidence="high", layer="scan", is_current=True, created_at=now),
+        ])
+        await s.commit()
+
+    body = client.get("/api/admin/verifier-stats", headers=HEADERS).json()
+    assert body["total_ai_findings"] == 2
+    assert body["refuted_low"] == 1
+    assert body["confirmed"] == 1
+    assert body["no_verifier"] == 0

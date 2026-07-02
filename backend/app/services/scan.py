@@ -70,6 +70,7 @@ from app.services.extractors import (
 )
 from app.services.findings import (
     FindingReviewer,
+    add_verdict,
     attribute,
     build_interface_index,
     corroborate,
@@ -676,6 +677,19 @@ class RealScanner:
                     outcome = await upsert_finding(
                         session, finding=f, sha=sha,
                     )
+                    # Scan-layer verifier verdict (AI engine) → finding_verdicts.
+                    # Single source of truth alongside post_process verdicts;
+                    # replaces the legacy raw_output['verifier'] blob.
+                    if f.scan_verdict is not None:
+                        await add_verdict(
+                            session,
+                            finding_id=outcome.finding_id,
+                            verdict=f.scan_verdict.verdict,       # type: ignore[arg-type]
+                            confidence=f.scan_verdict.confidence,  # type: ignore[arg-type]
+                            layer="scan",
+                            reasoning=f.scan_verdict.reasoning,
+                            model=engine_name,
+                        )
                     if iface_id is not None:
                         from app.db.models import FindingRow
                         row = await session.get(FindingRow, outcome.finding_id)

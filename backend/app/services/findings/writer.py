@@ -26,6 +26,21 @@ from app.db.models import FindingInterfaceLinkRow, FindingRow, FindingVerdictRow
 
 
 @dataclass
+class ScanVerdictInput:
+    """A scan-time verifier verdict carried alongside a FindingInput.
+
+    Transport only — NOT persisted on the finding row. RealScanner reads it
+    after upsert and writes a `finding_verdicts(layer="scan")` row, so the
+    verifier's judgment lives in the same table as post_process verdicts
+    (single source of truth; supersedes the old raw_output['verifier'] blob).
+    """
+
+    verdict: str        # true_positive | false_positive
+    confidence: str     # high | medium | low
+    reasoning: str | None = None
+
+
+@dataclass
 class FindingInput:
     """Minimal payload an engine produces for one finding.
 
@@ -50,6 +65,9 @@ class FindingInput:
     # knowable; for tools (Semgrep/CodeQL/Trivy) this stays None and L2
     # attribution fills in.
     interface_id: int | None = None
+    # Transient (not a DB column): scan-time verifier verdict, written to
+    # finding_verdicts(layer="scan") by RealScanner after upsert.
+    scan_verdict: "ScanVerdictInput | None" = None
 
 
 def normalize_cwe(cwe_id: str | None) -> str | None:

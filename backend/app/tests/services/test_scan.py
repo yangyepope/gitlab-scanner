@@ -651,3 +651,37 @@ async def test_engine_idempotent_across_scans(
     f = findings[0]
     assert f.first_seen_sha == "sha-1"
     assert f.last_seen_sha == "sha-2"
+
+
+async def test_scan_verdict_written_to_finding_verdicts(
+    tmp_path: Path, session_factory
+) -> None:
+    """A FindingInput carrying scan_verdict (AI verifier) must land in
+    finding_verdicts(layer='scan') — single source of truth, not raw_output."""
+    from app.services.findings import ScanVerdictInput
+    from app.db.models import FindingVerdictRow
+
+    _populate_service_source(tmp_path)
+    f = _make_finding(line=13)
+    f.scan_verdict = ScanVerdictInput(
+        verdict="false_positive", confidence="high", reasoning="service-layer cleanup",
+    )
+    scanner = RealScanner(
+        source=FakeSource(tmp_path),
+        session_factory=session_factory,
+        engines=[_StubEngine([f])],
+    )
+    await scanner(_make_service_change(service_name="demo", sha="sha-1"))
+
+    async with session_factory() as session:
+        verdicts = (await session.scalars(
+            select(FindingVerdictRow).where(FindingVerdictRow.layer == "scan")
+        )).all()
+        assert len(verdicts) == 1
+        v = verdicts[0]
+        assert v.verdict == "false_positive" and v.confidence == "high"
+        assert v.reasoning == "service-layer cleanup"
+        assert v.is_current is True
+        # raw_output must NOT carry the legacy verifier blob anymore.
+        f_row = (await session.scalars(select(FindingRow))).one()
+        assert not (isinstance(f_row.raw_output, dict) and "verifier" in f_row.raw_output)
