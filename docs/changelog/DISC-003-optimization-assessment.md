@@ -26,6 +26,8 @@ aam-parent 625 条 finding → 600 组、**high=0、cross_type=0**。三个叠�
 
 ### P1 — Alembic 未接管生产库(FIX-002 排查时新发现,2026-07-02)
 
+> **已修复 [FIX-003](FIX-003-alembic-deploy-bootstrap.md)**:镜像 COPY alembic.ini + 加 psycopg2-binary + entrypoint 幂等 bootstrap(既有 create_all 库 `stamp head` 采用,新库 `upgrade head`)。
+
 镜像里**没有 `alembic.ini`**(Dockerfile 未 COPY),生产 PG **没有 `alembic_version` 表**——schema 由 `create_all` 建立,迁移从未在生产执行过。后果:任何 schema/数据迁移都只能手工 SQL,漂移风险随迭代累积。正面修法(单独 FIX):Dockerfile COPY `alembic.ini`;对既有库先 `alembic stamp` 基线再 `upgrade`;容器启动流程加迁移步骤。**注意不能盲目 `upgrade head`**——非 alembic 管理的库会建表冲突。
 
 ### P1 — GitLab token 缺失(运维阻塞项,需用户提供)

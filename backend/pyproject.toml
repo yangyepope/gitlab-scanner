@@ -16,6 +16,10 @@ dependencies = [
     "asyncpg>=0.29",
     "aiosqlite>=0.19",
     "alembic>=1.13",
+    # Sync Postgres driver — used ONLY by Alembic migrations (env.py
+    # converts the app's +asyncpg URL to +psycopg2). The app runtime uses
+    # asyncpg; local/test migrations on SQLite need no extra driver.
+    "psycopg2-binary>=2.9",
     # Semgrep ships as a Python package; the rest of the OSS tools
     # (trivy / trufflehog / codeql / spotbugs / findsecbugs) are
     # binary downloads handled by bin/install-tools.sh.

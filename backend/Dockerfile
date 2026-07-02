@@ -102,12 +102,17 @@ RUN pip install --upgrade pip && pip install .
 # rule files don't invalidate the app code layer.
 COPY backend/data ./data
 
+# Alembic config — needed so the entrypoint can run migrations in-image.
+# (migrations themselves live under app/db/migrations, copied with the app.)
+COPY backend/alembic.ini ./
+
 # App code last so most rebuilds skip all earlier layers.
 COPY backend/app ./app
 
 # Operational scripts (smoke tests, demos, one-off utilities). Sit
 # beside the app so `python -m scripts.smoke_scan` works from /app.
 COPY backend/scripts ./scripts
+RUN chmod +x /app/scripts/docker-entrypoint.sh
 
 # Non-root user. tools/cache need ownership so mvn/gradle can write to
 # ~/.m2 / ~/.gradle within the container.
@@ -132,5 +137,6 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
 sys.exit(0 if urllib.request.urlopen('http://localhost:8000/healthz').status==200 else 1)"
 
 # tini reaps zombie subprocesses (mvn / spotbugs / codeql / etc.).
-ENTRYPOINT ["/usr/bin/tini", "--"]
+# The entrypoint script runs the DB migration bootstrap, then execs CMD.
+ENTRYPOINT ["/usr/bin/tini", "--", "/app/scripts/docker-entrypoint.sh"]
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
