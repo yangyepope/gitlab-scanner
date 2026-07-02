@@ -1,0 +1,338 @@
+<mxfile host="app.diagrams.net" agent="gitlab-scanner" version="24.0.0">
+  <diagram id="overview" name="0. System Overview — 8 Phases (v7+)">
+    <mxGraphModel dx="2800" dy="1700" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2800" pageHeight="1600" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- ───────── Title ───────── -->
+        <mxCell id="title" value="GitLab Security Scanner — 全流程 + 系统框架 (8 阶段, v7+: verifier + tech_stack + resume)" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=22;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="2720" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- ───────── External row (y=80) ───────── -->
+        <mxCell id="ext-gitlab" value="GitLab&#10;Webhook + API (clone, search, files)" style="shape=cloud;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=13;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="80" y="80" width="560" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="ext-gw" value="Anthropic 网关&#10;asf.paraview.cn:8080  (claude-cli only)" style="shape=cloud;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=13;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="720" y="80" width="600" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="ext-nvd" value="NVD CVE Feed&#10;NIST API + GHSA" style="shape=cloud;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=13;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="1400" y="80" width="540" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="ext-skills" value="mukul975/Anthropic-Cybersecurity-Skills&#10;(upstream, Apache 2.0, vendored 159)" style="shape=cloud;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=13;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="2020" y="80" width="700" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- ───────── Phase 1: Trigger ───────── -->
+        <mxCell id="p1" value="① 触发 (Trigger)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=15;fontStyle=1;verticalAlign=top;align=left;spacingLeft=10;spacingTop=8" vertex="1" parent="1">
+          <mxGeometry x="80" y="200" width="280" height="700" as="geometry" />
+        </mxCell>
+        <mxCell id="p1-webhook" value="POST /api/webhook&#10;routes/webhook.py&#10;HMAC token verify" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=12" vertex="1" parent="1">
+          <mxGeometry x="100" y="250" width="240" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p1-parser" value="services/parser.py&#10;&#10;GitLab JSON →&#10;ChangeEvent" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=12" vertex="1" parent="1">
+          <mxGeometry x="100" y="360" width="240" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="p1-out" value="ChangeEvent&#10;(ref, sha, files,&#10;mr_iid, repo_url)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;fontStyle=2" vertex="1" parent="1">
+          <mxGeometry x="100" y="490" width="240" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- ───────── Phase 2: Routing + Coordinator ───────── -->
+        <mxCell id="p2" value="② 路由 + 调度 (Routing)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=15;fontStyle=1;verticalAlign=top;align=left;spacingLeft=10;spacingTop=8" vertex="1" parent="1">
+          <mxGeometry x="380" y="200" width="280" height="700" as="geometry" />
+        </mxCell>
+        <mxCell id="p2-mapper" value="services/mapper.py&#10;&#10;ChangeEvent +&#10;manifest.yml →&#10;ServiceChange" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=12" vertex="1" parent="1">
+          <mxGeometry x="400" y="250" width="240" height="110" as="geometry" />
+        </mxCell>
+        <mxCell id="p2-coord" value="ScanCoordinator&#10;&#10;• dedup_key 去重&#10;• supersession_key 取消旧 SHA&#10;• concurrency control&#10;• main branch 不被取消" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="400" y="390" width="240" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="p2-resume" value="🆕 scan_resume.open_or_resume_run()&#10;读 scan_runs 找 running 行&#10;reuse + resume_count++&#10;否则新建" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="400" y="550" width="240" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="p2-l3" value="(可选) GroupScheduler&#10;Layer 3 拓扑排序&#10;先扫生产者再扫消费者" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=11;dashed=1" vertex="1" parent="1">
+          <mxGeometry x="400" y="670" width="240" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p2-techstack" value="🆕 _format_tech_stack(service)&#10;&quot;Java Spring Boot&quot; / &quot;Python Fastapi&quot;...&#10;传给 AIEngine.scan()" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="400" y="770" width="240" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- ───────── Phase 3: Source Sync + Extract ───────── -->
+        <mxCell id="p3" value="③ 拉源码 + 接口索引 (Source)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=15;fontStyle=1;verticalAlign=top;align=left;spacingLeft=10;spacingTop=8" vertex="1" parent="1">
+          <mxGeometry x="680" y="200" width="280" height="700" as="geometry" />
+        </mxCell>
+        <mxCell id="p3-fetch" value="source_sync.py&#10;&#10;LocalDirSourceFetcher&#10;GitLabSourceFetcher&#10;→ /var/cache/scanner/local/" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=12" vertex="1" parent="1">
+          <mxGeometry x="700" y="250" width="240" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="p3-iface" value="extractors/spring.py 等&#10;&#10;@*Mapping / @app.post / @router&#10;@RestController &#10;Java/Python/Go/JS/TS&#10;→ Interface 表" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="700" y="400" width="240" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="p3-feign" value="extractors/feign.py&#10;&#10;@FeignClient → cross-service&#10;methods 表" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=12" vertex="1" parent="1">
+          <mxGeometry x="700" y="550" width="240" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="p3-langs" value="🆕 detect_languages() →&#10;dispatch ExtractorRegistry&#10;按 language/framework 选实现" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;dashed=1" vertex="1" parent="1">
+          <mxGeometry x="700" y="680" width="240" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- ───────── Phase 4: Pre-scan Analysis ───────── -->
+        <mxCell id="p4" value="④ 扫描前分析 (Pre-scan)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=15;fontStyle=1;verticalAlign=top;align=left;spacingLeft=10;spacingTop=8" vertex="1" parent="1">
+          <mxGeometry x="980" y="200" width="280" height="700" as="geometry" />
+        </mxCell>
+        <mxCell id="p4-l1" value="Layer 1&#10;dependency_analyzer.py&#10;扫 pom.xml → SNAPSHOT&#10;对比 ~/.m2 → WARNING" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1000" y="250" width="240" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="p4-l2" value="Layer 2&#10;gitlab/artifact_discovery.py&#10;Search API / enumeration&#10;→ producer RepoRef" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1000" y="365" width="240" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="p4-kb" value="KnowledgeIngestor&#10;classifier (Claude CLI)&#10;.md → 业务文档&#10;⇒ ServiceKnowledgeDocRow" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1000" y="480" width="240" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="p4-deploy" value="🆕 deployment_context.py&#10;parse_deployment_context(md)&#10;SECURITY.md →&#10;{deployment_model, in_scope,&#10; out_of_scope, known_defaults,&#10; known_fps}" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="1000" y="595" width="240" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="p4-llmd" value="detect_llm_usage()&#10;26 patterns → bool&#10;触发就启用 LLM Top10" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1000" y="740" width="240" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p4-warn" value="⚠ Operator 立刻知道&#10;为什么 finding 质量低&#10;+ 该先扫哪个上游 repo" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;fontStyle=2" vertex="1" parent="1">
+          <mxGeometry x="1000" y="830" width="240" height="50" as="geometry" />
+        </mxCell>
+
+        <!-- ───────── Phase 5: 7 Engines Parallel ───────── -->
+        <mxCell id="p5" value="⑤ 7 引擎并行 (Parallel SAST)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=15;fontStyle=1;verticalAlign=top;align=left;spacingLeft=10;spacingTop=8" vertex="1" parent="1">
+          <mxGeometry x="1280" y="200" width="280" height="700" as="geometry" />
+        </mxCell>
+        <mxCell id="p5-semgrep" value="Semgrep (p/default)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#b85450;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1300" y="250" width="240" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="p5-trivy" value="Trivy (vuln+misconfig+secret)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#b85450;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1300" y="300" width="240" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="p5-tf" value="Trufflehog (800+ detectors)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#b85450;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1300" y="350" width="240" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="p5-dc" value="Dependency-Check  (--noupdate)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#b85450;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1300" y="400" width="240" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="p5-codeql" value="CodeQL  build DB + java-code-scanning.qls&#10;qlpack.yml 修复 (同 DB 复用给 ⑥ call-graph.ql)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#b85450;fontSize=10" vertex="1" parent="1">
+          <mxGeometry x="1300" y="450" width="240" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="p5-sb" value="SpotBugs + Find-Sec-Bugs&#10;(需 mvn install 在前)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#b85450;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1300" y="520" width="240" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="p5-ai" value="AIEngine (Sonnet + 可选 Opus)&#10;详见 ⑥" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="1300" y="590" width="240" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="p5-checkpt" value="🆕 #174 中断恢复&#10;每个 engine 完成 → mark_engine_done()&#10;crash 后重启自动跳已完成 engine" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=10;fontStyle=2" vertex="1" parent="1">
+          <mxGeometry x="1300" y="660" width="240" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p5-note" value="7 引擎 sequential w/ failure-isolated&#10;tech_stack 透传到所有 engine signature" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=10;fontStyle=2" vertex="1" parent="1">
+          <mxGeometry x="1300" y="750" width="240" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- ───────── Phase 6: AI Deep Dive — verifier 新增 ───────── -->
+        <mxCell id="p6" value="⑥ AI 逐接口审计 (AI Engine, w/ verifier)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=15;fontStyle=1;verticalAlign=top;align=left;spacingLeft=10;spacingTop=8" vertex="1" parent="1">
+          <mxGeometry x="1580" y="200" width="320" height="900" as="geometry" />
+        </mxCell>
+        <mxCell id="p6-plans" value="plans = interfaces × categories&#10;12 OWASP API + 10 OWASP LLM&#10;(auto-on by detect_llm_usage)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=11;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="1600" y="250" width="280" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p6-resume-plan" value="🆕 fetch_done_ai_plans(sha,engine)&#10;filter_plans 跳过已完成&#10;(ai_plan_runs 表 #174)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1600" y="328" width="280" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="p6-skill" value="DiskSkillLoader.select()&#10;159 skills × 5 维加权评分&#10;(subdomain/MITRE/NIST/D3FEND/keyword)&#10;→ methodology block" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1600" y="395" width="280" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="p6-scope" value="CodeQL call-graph.ql&#10;(import java + qlpack.yml ✓)&#10;→ per-interface scope" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1600" y="492" width="280" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p6-prompt" value="🆕 拼 system_prompt&#10;TECH_STACK_TOKEN.replace(tech_stack)&#10;HARD CONSTRAINTS 块 from deploy_ctx&#10;+ 历史 FP bullets (反流 #177)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="1600" y="570" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="p6-llm" value="ClaudeCliAIClient (detector)&#10;subprocess (绕网关 User-Agent)&#10;concurrency=8, timeout=300s" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=11;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="1600" y="680" width="280" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="p6-parse" value="parse_json_response()&#10;4-shape fence-tolerant parser&#10;→ FindingInput[]" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1600" y="770" width="280" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="p6-verify" value="🆕 verify_finding() — Verifier#179&#10;2nd LLM,prompt 偏向反驳&#10;5 buckets:&#10; 1. service-layer overwrite&#10; 2. framework guard&#10; 3. deploy-context exclusion&#10; 4. reachability gone&#10; 5. no exploit chain&#10;→ {refuted, reason, confidence}" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="1600" y="850" width="280" height="160" as="geometry" />
+        </mxCell>
+        <mxCell id="p6-filter" value="refuted=true + conf∈{high,medium}&#10;→ 丢&#10;else → 保留 + raw_output[&quot;verifier&quot;]&#10;实测 FP 抑制 -54%" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=10;fontStyle=2" vertex="1" parent="1">
+          <mxGeometry x="1600" y="1020" width="280" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- ───────── Phase 7: Post-process ───────── -->
+        <mxCell id="p7" value="⑦ 后处理 (Post-process)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=15;fontStyle=1;verticalAlign=top;align=left;spacingLeft=10;spacingTop=8" vertex="1" parent="1">
+          <mxGeometry x="1920" y="200" width="280" height="700" as="geometry" />
+        </mxCell>
+        <mxCell id="p7-attr" value="findings/attribution.py&#10;&#10;file_path + line →&#10;Interface_id 归属" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=12" vertex="1" parent="1">
+          <mxGeometry x="1940" y="260" width="240" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="p7-corr" value="findings/corroborate.py&#10;&#10;(file, line±5, CWE) 三元组&#10;→ FindingGroup&#10;多引擎佐证升 confidence" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="1940" y="380" width="240" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="p7-upsert" value="findings/upsert.py&#10;&#10;findings + groups 入 DB&#10;同一 (engine, rule_id, file,&#10;line) 幂等&#10;raw_output 带 verifier 元数据" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1940" y="520" width="240" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="p7-close" value="🆕 close_run(status=completed)&#10;scan_runs 行落库" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=10;fontStyle=2" vertex="1" parent="1">
+          <mxGeometry x="1940" y="660" width="240" height="50" as="geometry" />
+        </mxCell>
+
+        <!-- ───────── Phase 8: Output ───────── -->
+        <mxCell id="p8" value="⑧ 落库 + 导出 + Triage (Output)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#b1ddf0;strokeColor=#10739e;fontSize=15;fontStyle=1;verticalAlign=top;align=left;spacingLeft=10;spacingTop=8" vertex="1" parent="1">
+          <mxGeometry x="2220" y="200" width="320" height="900" as="geometry" />
+        </mxCell>
+        <mxCell id="p8-pg" value="PostgreSQL 16&#10;&#10;• findings (+ raw_output.verifier)&#10;• finding_groups&#10;• interfaces / feign_interfaces&#10;• service_knowledge_docs&#10;🆕 scan_runs&#10;🆕 ai_plan_runs (resume markers)" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#ffffff;strokeColor=#10739e;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="2240" y="260" width="280" height="200" as="geometry" />
+        </mxCell>
+        <mxCell id="p8-json" value="_dump_findings_json()&#10;/var/cache/scanner/reports/&#10;{svc}_{date}.json (2-3 MB)&#10;持久化跨容器重启" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#10739e;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="2240" y="475" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="p8-triage" value="🆕 Triage CLI (scripts/triage.py)&#10;`triage 504 --fp --reason &quot;...&quot;`&#10;close_finding(reason='fp')&#10;⇒ 反流到下次 build_ai_context 顶部" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="2240" y="585" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="p8-todo" value="(未实现)&#10;→ 流量采集平台&#10;→ Agent Space&#10;→ admin REST API&#10;→ SARIF / GitLab UI" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=11;fontStyle=2;dashed=1" vertex="1" parent="1">
+          <mxGeometry x="2240" y="695" width="280" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- ───────── Storage volumes (bottom row, y=1130) ───────── -->
+        <mxCell id="stg-title" value="💾 共享 Docker 卷  /  vendored 资源" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=13;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="80" y="1140" width="600" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="stg-src" value="scanner-cache&#10;/var/cache/gitlab-scanner/&#10;local/{svc}/ + reports/" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#f5f5f5;strokeColor=#666666;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="80" y="1180" width="280" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="stg-mvn" value="maven-cache&#10;~/.m2/repository&#10;跨 scan 共享 SNAPSHOT jars" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#f5f5f5;strokeColor=#666666;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="400" y="1180" width="280" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="stg-dc" value="dc-data&#10;/var/cache/dependency-check&#10;NVD CVE DB ~200MB" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#f5f5f5;strokeColor=#666666;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="720" y="1180" width="280" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="stg-cql" value="codeql-db&#10;{lang}-{sha-hash} 复用&#10;build ~30 min cold start" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#f5f5f5;strokeColor=#666666;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1040" y="1180" width="280" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="stg-skill" value="data/skills/  (vendored)&#10;159 SKILL.md +&#10;manifest.json (upstream sha)" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#f5f5f5;strokeColor=#666666;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1360" y="1180" width="280" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="stg-rules" value="data/rules/  (vendored)&#10;master_rules.json  2038 条&#10;asvs/ + chapters/ MD" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#f5f5f5;strokeColor=#666666;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1680" y="1180" width="280" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="stg-pg" value="scanner-db (PG 16)&#10;findings + scan_runs +&#10;ai_plan_runs + interfaces +&#10;service_knowledge_docs" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="2000" y="1180" width="280" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="sidecar" value="⚙ nvd-sync sidecar&#10;docker-compose service&#10;24h sleep-loop +&#10;`.last-sync` 监控" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fad7ac;strokeColor=#b46504;fontSize=11;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="2320" y="1180" width="280" height="120" as="geometry" />
+        </mxCell>
+
+        <!-- Legend -->
+        <mxCell id="legend-title" value="图例 / Legend" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="80" y="1340" width="120" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="legend-solid" value="—— 实线: 主流程数据/控制流" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="200" y="1340" width="280" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="legend-dashed" value="┄┄ 虚线: 异步/可选/外部依赖" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="480" y="1340" width="280" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="legend-new" value="🆕 = 自 Jun 18 起新增的功能 (#174-#179)" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=11;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="760" y="1340" width="340" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="legend-color" value="蓝=intake/output  绿=routing/source/post  黄=pre-scan  红=engines  紫=AI  橙=新增" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1100" y="1340" width="900" height="20" as="geometry" />
+        </mxCell>
+
+        <!-- ───────── Edges (solid main flow) ───────── -->
+        <mxCell id="e-gl-wh" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#6c8ebf;strokeWidth=2" edge="1" parent="1" source="ext-gitlab" target="p1-webhook"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-wh-parse" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#6c8ebf;strokeWidth=2" edge="1" parent="1" source="p1-webhook" target="p1-parser"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-parse-out" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#6c8ebf;strokeWidth=2" edge="1" parent="1" source="p1-parser" target="p1-out"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-1-2" style="endArrow=classic;html=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;strokeColor=#82b366;strokeWidth=2" edge="1" parent="1" source="p1-out" target="p2-mapper"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-2map-coord" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#82b366;strokeWidth=2" edge="1" parent="1" source="p2-mapper" target="p2-coord"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-2coord-resume" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#82b366;strokeWidth=2" edge="1" parent="1" source="p2-coord" target="p2-resume"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-2-3" style="endArrow=classic;html=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;strokeColor=#82b366;strokeWidth=2" edge="1" parent="1" source="p2-resume" target="p3-fetch"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-3f-iface" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#82b366;strokeWidth=2" edge="1" parent="1" source="p3-fetch" target="p3-iface"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-3iface-feign" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#82b366;strokeWidth=2" edge="1" parent="1" source="p3-iface" target="p3-feign"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-3-4" style="endArrow=classic;html=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;strokeColor=#d6b656;strokeWidth=2" edge="1" parent="1" source="p3-feign" target="p4-l1"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-4-l1-l2" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#d6b656;strokeWidth=2" edge="1" parent="1" source="p4-l1" target="p4-l2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-4-l2-kb" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#d6b656;strokeWidth=2" edge="1" parent="1" source="p4-l2" target="p4-kb"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-4-kb-deploy" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#d79b00;strokeWidth=2" edge="1" parent="1" source="p4-kb" target="p4-deploy"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-4-5" style="endArrow=classic;html=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;strokeColor=#b85450;strokeWidth=2" edge="1" parent="1" source="p4-llmd" target="p5-semgrep"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-5-6" style="endArrow=classic;html=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;strokeColor=#9673a6;strokeWidth=2" edge="1" parent="1" source="p5-ai" target="p6-plans"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- AI engine internal chain -->
+        <mxCell id="e-6-plans-resume" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#9673a6;strokeWidth=2" edge="1" parent="1" source="p6-plans" target="p6-resume-plan"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-6-resume-skill" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#9673a6;strokeWidth=2" edge="1" parent="1" source="p6-resume-plan" target="p6-skill"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-6-skill-scope" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#9673a6;strokeWidth=2" edge="1" parent="1" source="p6-skill" target="p6-scope"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-6-scope-prompt" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#9673a6;strokeWidth=2" edge="1" parent="1" source="p6-scope" target="p6-prompt"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-6-prompt-llm" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#9673a6;strokeWidth=2" edge="1" parent="1" source="p6-prompt" target="p6-llm"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-6-llm-parse" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#9673a6;strokeWidth=2" edge="1" parent="1" source="p6-llm" target="p6-parse"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-6-parse-verify" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#d79b00;strokeWidth=3" edge="1" parent="1" source="p6-parse" target="p6-verify"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-6-verify-filter" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#d79b00;strokeWidth=2" edge="1" parent="1" source="p6-verify" target="p6-filter"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- Phase 7 chain -->
+        <mxCell id="e-6-7" style="endArrow=classic;html=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;strokeColor=#82b366;strokeWidth=2" edge="1" parent="1" source="p6-filter" target="p7-attr"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-7-attr-corr" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#82b366;strokeWidth=2" edge="1" parent="1" source="p7-attr" target="p7-corr"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-7-corr-up" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#82b366;strokeWidth=2" edge="1" parent="1" source="p7-corr" target="p7-upsert"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-7-up-close" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#d79b00;strokeWidth=2" edge="1" parent="1" source="p7-upsert" target="p7-close"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-7-8" style="endArrow=classic;html=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;strokeColor=#10739e;strokeWidth=2" edge="1" parent="1" source="p7-upsert" target="p8-pg"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-8-pg-json" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#10739e;strokeWidth=2" edge="1" parent="1" source="p8-pg" target="p8-json"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-8-pg-triage" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.3;entryY=0;strokeColor=#d79b00;strokeWidth=2" edge="1" parent="1" source="p8-json" target="p8-triage"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- 🆕 Triage feedback loop: Triage CLI → build_ai_context HARD CONSTRAINTS in next scan -->
+        <mxCell id="e-triage-feedback" style="endArrow=classic;html=1;exitX=0;exitY=0.5;entryX=1;entryY=0.5;strokeColor=#d79b00;strokeWidth=3;dashed=1" edge="1" parent="1" source="p8-triage" target="p6-prompt">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2150" y="635" />
+              <mxPoint x="2150" y="620" />
+              <mxPoint x="1950" y="620" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="lbl-feedback" value="🆕 历史 FP 反流 (#177)&#10;triage 标 FP → 下次 scan prompt&#10;&quot;Confirmed past false positives&quot; 段" style="text;html=1;strokeColor=none;fillColor=#fff2cc;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=10;fontStyle=2" vertex="1" parent="1">
+          <mxGeometry x="2020" y="540" width="160" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- Tech stack flow from Phase 2 → AI prompt -->
+        <mxCell id="e-techstack-prompt" style="endArrow=classic;html=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;strokeColor=#d79b00;dashed=1" edge="1" parent="1" source="p2-techstack" target="p6-prompt">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1480" y="810" />
+              <mxPoint x="1480" y="620" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- deployment_context → prompt HARD CONSTRAINTS -->
+        <mxCell id="e-deploy-prompt" style="endArrow=classic;html=1;exitX=1;exitY=0.5;entryX=0;entryY=0.3;strokeColor=#d79b00;strokeWidth=2;dashed=1" edge="1" parent="1" source="p4-deploy" target="p6-prompt">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1430" y="660" />
+              <mxPoint x="1430" y="600" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- ───────── Dashed external edges ───────── -->
+        <mxCell id="e-gl-fetch" style="endArrow=classic;html=1;exitX=0.1;exitY=1;entryX=0.5;entryY=0;strokeColor=#6c8ebf;dashed=1" edge="1" parent="1" source="ext-gitlab" target="p3-fetch"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-gl-l2" style="endArrow=classic;html=1;exitX=0.4;exitY=1;entryX=0.5;entryY=0;strokeColor=#d6b656;dashed=1" edge="1" parent="1" source="ext-gitlab" target="p4-l2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-kb-gw" style="endArrow=classic;html=1;exitX=0.5;exitY=0;entryX=0.5;entryY=1;strokeColor=#9673a6;dashed=1" edge="1" parent="1" source="p4-kb" target="ext-gw"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-llm-gw" style="endArrow=classic;html=1;exitX=0.5;exitY=0;entryX=0.5;entryY=1;strokeColor=#9673a6;dashed=1" edge="1" parent="1" source="p6-llm" target="ext-gw"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-verify-gw" style="endArrow=classic;html=1;exitX=0.5;exitY=0;entryX=0.6;entryY=1;strokeColor=#d79b00;dashed=1" edge="1" parent="1" source="p6-verify" target="ext-gw"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-sync-nvd" style="endArrow=classic;html=1;exitX=0.5;exitY=0;entryX=0.5;entryY=1;strokeColor=#b46504;dashed=1" edge="1" parent="1" source="sidecar" target="ext-nvd"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-sync-dc" style="endArrow=classic;html=1;exitX=0.2;exitY=0;entryX=0.5;entryY=1;strokeColor=#b46504;dashed=1" edge="1" parent="1" source="sidecar" target="stg-dc"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-skill-up" style="endArrow=classic;html=1;exitX=0.5;exitY=0;entryX=0.5;entryY=1;strokeColor=#666666;dashed=1" edge="1" parent="1" source="stg-skill" target="ext-skills"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- Engine→storage dotted -->
+        <mxCell id="e-codeql-stg" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#b85450;dashed=1" edge="1" parent="1" source="p5-codeql" target="stg-cql"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-dc-stg" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#b85450;dashed=1" edge="1" parent="1" source="p5-dc" target="stg-dc"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-sb-stg" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#b85450;dashed=1" edge="1" parent="1" source="p5-sb" target="stg-mvn"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-fetch-stg" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#82b366;dashed=1" edge="1" parent="1" source="p3-fetch" target="stg-src"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-skill-p6" style="endArrow=classic;html=1;exitX=1;exitY=0.2;entryX=0;entryY=1;strokeColor=#666666;dashed=1" edge="1" parent="1" source="stg-skill" target="p6-skill"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-rules-p6" style="endArrow=classic;html=1;exitX=0.5;exitY=0;entryX=0.5;entryY=1;strokeColor=#666666;dashed=1" edge="1" parent="1" source="stg-rules" target="p6-prompt"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-json-stg" style="endArrow=classic;html=1;exitX=0;exitY=1;entryX=1;entryY=0.5;strokeColor=#10739e;dashed=1" edge="1" parent="1" source="p8-json" target="stg-src"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-pg-stg" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#10739e;dashed=1" edge="1" parent="1" source="p8-pg" target="stg-pg"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

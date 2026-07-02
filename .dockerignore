@@ -1,0 +1,92 @@
+# .dockerignore — keep Docker build context lean.
+#
+# Build context is repo root (docker-compose sets context: .) so the
+# whole tree gets sent to the Docker daemon on every build. This file
+# trims what's irrelevant — saves wall-time on the BuildKit transfer
+# step + protects against accidentally COPY'ing secrets/build-artifacts
+# into the image.
+#
+# Patterns mirror .gitignore where they overlap, plus a few that .git
+# tracks (e.g. tests/) but the image doesn't need.
+
+# ── VCS metadata ────────────────────────────────────────────────────
+.git/
+.gitignore
+.gitattributes
+.github/
+
+# ── Python build / cache ────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.coverage
+.coverage.*
+htmlcov/
+*.egg-info/
+build/
+dist/
+.eggs/
+pip-log.txt
+pip-delete-this-directory.txt
+
+# ── Virtualenvs ─────────────────────────────────────────────────────
+.venv/
+venv/
+env/
+ENV/
+
+# ── Local dev DB / scratch files ────────────────────────────────────
+*.db
+*.sqlite
+*.sqlite3
+backend/scanner.db
+backend/scanner.db-*
+
+# ── Env / secrets ───────────────────────────────────────────────────
+.env
+.env.*
+!.env.example
+
+# ── Editor / OS ─────────────────────────────────────────────────────
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# ── Logs / temp ─────────────────────────────────────────────────────
+*.log
+*.tmp
+/tmp/
+
+# ── Locally-downloaded OSS tools (if someone ran install-tools.sh) ─
+# Image build pulls fresh inside the toolchain stage; no point shipping
+# the local copy.
+/opt/scanner-tools/
+scanner-tools/
+
+# ── Tests are not needed at runtime ─────────────────────────────────
+backend/app/tests/
+backend/.pytest_cache/
+
+# ── Docs / non-runtime assets ───────────────────────────────────────
+docs/
+*.md
+!README.md
+CONTEXT.md
+
+# ── Scanner-cache & artifacts ───────────────────────────────────────
+/var/cache/
+# Repo root `data/` is the raw-data staging dir — NOT what the runtime
+# loads (that's `backend/data/`). Exclude to keep build context lean.
+# If you ever need to ship raw data into the image, change the Dockerfile
+# COPY target before un-ignoring this.
+/data/

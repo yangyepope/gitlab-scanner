@@ -1,0 +1,10 @@
+name: gitlab-scanner/java-queries
+version: 0.0.1
+library: false
+# Declaring `codeql/java-all` as a dependency tells `codeql query
+# run` / `database analyze` where to resolve `import java` from.
+# Without this, the query fails at compile time with
+# "could not resolve module java" — observed in scans where the
+# AI engine's CodeQL call-graph provider returned no edges (task #170).
+dependencies:
+  codeql/java-all: "*"

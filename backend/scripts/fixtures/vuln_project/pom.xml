@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Intentionally-vulnerable fixture for the scanner's smoke test.
+  DO NOT use in production. Each vulnerability below is documented:
+    - log4j 2.14.0:  CVE-2021-44228 (Log4Shell, RCE)  CWE-502
+    - jackson-databind 2.9.10: CVE-2020-36518 (DoS)   CWE-770
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>com.example.vuln</groupId>
+    <artifactId>vuln-fixture</artifactId>
+    <version>1.0.0</version>
+    <packaging>jar</packaging>
+
+    <properties>
+        <maven.compiler.source>17</maven.compiler.source>
+        <maven.compiler.target>17</maven.compiler.target>
+    </properties>
+
+    <dependencies>
+        <!-- Log4Shell — Apache Log4j2 JNDI RCE -->
+        <dependency>
+            <groupId>org.apache.logging.log4j</groupId>
+            <artifactId>log4j-core</artifactId>
+            <version>2.14.0</version>
+        </dependency>
+        <!-- jackson-databind DoS -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <version>2.9.10</version>
+        </dependency>
+    </dependencies>
+</project>

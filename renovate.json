@@ -1,0 +1,39 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "timezone": "Asia/Shanghai",
+  "schedule": ["before 6am on Monday"],
+  "labels": ["dependencies", "renovate"],
+  "prHourlyLimit": 4,
+  "prConcurrentLimit": 8,
+  "commitMessagePrefix": "deps(tools):",
+  "customManagers": [
+    {
+      "description": "Bump OSS binary tool versions pinned in bin/install-tools.sh. Each tool has a `# renovate: datasource=... depName=...` annotation directly above its `*_VERSION=` line — Renovate reads that to know which datasource to query. See docs/adr/0018-tool-and-data-freshness.md.",
+      "customType": "regex",
+      "managerFilePatterns": ["^bin/install-tools\\.sh$"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: registryUrl=(?<registryUrl>\\S+))?(?: extractVersion=(?<extractVersion>\\S+))?\\s+\\w+_VERSION=\"\\$\\{\\w+_VERSION:-(?<currentValue>[^}]+)\\}\""
+      ]
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Group all binary tool bumps into one PR per week — they all rebuild the toolchain Docker stage, so batching saves rebuild time.",
+      "matchManagers": ["custom.regex"],
+      "matchFileNames": ["bin/install-tools.sh"],
+      "groupName": "OSS scanner tools",
+      "groupSlug": "scanner-tools"
+    },
+    {
+      "description": "CodeQL bundles tag as `codeql-bundle-vX.Y.Z`. Strip the prefix for matching.",
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["github/codeql-action"],
+      "extractVersion": "^codeql-bundle-v(?<version>.+)$"
+    }
+  ],
+  "vulnerabilityAlerts": {
+    "labels": ["security", "renovate"],
+    "schedule": ["at any time"]
+  }
+}

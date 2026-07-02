@@ -1,0 +1,350 @@
+"""Findings writer — see ADR-0013.
+
+Three concerns, three functions:
+
+  - `compute_dedup_key()` — Python-side identity, see ADR-0013 §2
+  - `upsert_finding()`    — engine writes (insert new / update last_seen)
+  - `add_verdict()`       — AI / human verdict (1:N history, manages is_current)
+  - `close_finding()`     — lifecycle transition open → closed + reason
+
+All functions run inside the caller's session; no implicit commits.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Literal
+
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.models import FindingInterfaceLinkRow, FindingRow, FindingVerdictRow
+
+
+# ── dedup key ────────────────────────────────────────────────────────
+
+
+@dataclass
+class FindingInput:
+    """Minimal payload an engine produces for one finding.
+
+    Mirrors the subset of FindingRow that engines must supply; AI fields,
+    lifecycle fields, and `first_seen_*` are managed by the writer.
+    """
+
+    service_name: str
+    engine: str
+    rule_id: str
+    severity: str
+    file_path: str | None = None
+    line_number: int | None = None
+    message: str | None = None
+    cwe_id: str | None = None
+    cve_id: str | None = None
+    raw_output: dict | list | None = None
+    # Optional: engines (notably the AI per-interface engine) can directly
+    # name the interface this finding belongs to. When set, RealScanner
+    # uses it instead of running the L2 containment heuristic on file:line.
+    # Per ADR-0015 §4: AI per-interface scope makes interface_id directly
+    # knowable; for tools (Semgrep/CodeQL/Trivy) this stays None and L2
+    # attribution fills in.
+    interface_id: int | None = None
+
+
+def compute_dedup_key(f: FindingInput) -> str:
+    """ADR-0013 §2 — Python-side dedup key.
+
+    Stable, deterministic, NULL-safe (substitutes "-" for missing parts).
+    Same on SQLite and Postgres because the `UNIQUE` constraint sees a
+    pre-computed string.
+    """
+    return "|".join([
+        f.service_name,
+        f.engine,
+        f.rule_id,
+        f.file_path or "-",
+        str(f.line_number) if f.line_number is not None else "-",
+    ])
+
+
+# ── upsert ───────────────────────────────────────────────────────────
+
+
+@dataclass
+class UpsertOutcome:
+    """What happened on one upsert call."""
+
+    finding_id: int
+    inserted: bool   # True = new row, False = existing row updated
+
+
+async def upsert_finding(
+    session: AsyncSession,
+    *,
+    finding: FindingInput,
+    sha: str,
+    now: datetime | None = None,
+) -> UpsertOutcome:
+    """Insert a new finding or refresh an existing one's `last_seen_*`.
+
+    Updating an existing row:
+      - last_seen_at = now
+      - last_seen_sha = sha
+      - severity / message / raw_output refreshed (engines may improve them)
+      - status / closed_reason / verdict UNCHANGED — lifecycle is sticky
+
+    If a finding was previously `closed` but the scanner is seeing it
+    again, the row is NOT auto-reopened — call `reopen_finding()`
+    explicitly. This avoids accidentally re-surfacing suppressed
+    findings every time the scanner runs.
+    """
+    if now is None:
+        now = datetime.now()
+
+    key = compute_dedup_key(finding)
+    existing = (await session.scalars(
+        select(FindingRow).where(FindingRow.dedup_key == key)
+    )).first()
+
+    if existing is None:
+        row = FindingRow(
+            dedup_key=key,
+            service_name=finding.service_name,
+            engine=finding.engine,
+            rule_id=finding.rule_id,
+            severity=finding.severity,
+            file_path=finding.file_path,
+            line_number=finding.line_number,
+            message=finding.message,
+            cwe_id=finding.cwe_id,
+            cve_id=finding.cve_id,
+            raw_output=finding.raw_output,
+            first_seen_at=now,
+            last_seen_at=now,
+            first_seen_sha=sha,
+            last_seen_sha=sha,
+            status="open",
+        )
+        session.add(row)
+        await session.flush()
+        return UpsertOutcome(finding_id=row.id, inserted=True)
+
+    # Refresh source-extracted fields. Lifecycle untouched.
+    existing.last_seen_at = now
+    existing.last_seen_sha = sha
+    existing.severity = finding.severity
+    existing.message = finding.message
+    existing.cwe_id = finding.cwe_id
+    existing.cve_id = finding.cve_id
+    existing.raw_output = finding.raw_output
+    await session.flush()
+    return UpsertOutcome(finding_id=existing.id, inserted=False)
+
+
+# ── verdict ──────────────────────────────────────────────────────────
+
+
+VerdictLiteral = Literal["true_positive", "false_positive", "needs_review"]
+ConfidenceLiteral = Literal["high", "medium", "low"]
+LayerLiteral = Literal["scan", "post_process", "human"]
+
+
+async def add_verdict(
+    session: AsyncSession,
+    *,
+    finding_id: int,
+    verdict: VerdictLiteral,
+    confidence: ConfidenceLiteral,
+    layer: LayerLiteral,
+    reasoning: str | None = None,
+    fix_suggestion: str | None = None,
+    model: str | None = None,
+    prompt_version: str | None = None,
+    now: datetime | None = None,
+) -> FindingVerdictRow:
+    """Append a verdict, demoting the previous current one (if any).
+
+    Atomic within the caller's transaction:
+      1. UPDATE finding_verdicts SET is_current=false WHERE finding_id=? AND is_current=true
+      2. INSERT new row with is_current=true
+    """
+    if now is None:
+        now = datetime.now()
+
+    # Demote previous current verdict(s) for this finding.
+    await session.execute(
+        update(FindingVerdictRow)
+        .where(
+            FindingVerdictRow.finding_id == finding_id,
+            FindingVerdictRow.is_current.is_(True),
+        )
+        .values(is_current=False)
+    )
+
+    row = FindingVerdictRow(
+        finding_id=finding_id,
+        verdict=verdict,
+        confidence=confidence,
+        reasoning=reasoning,
+        fix_suggestion=fix_suggestion,
+        layer=layer,
+        model=model,
+        prompt_version=prompt_version,
+        is_current=True,
+        created_at=now,
+    )
+    session.add(row)
+    await session.flush()
+    return row
+
+
+# ── lifecycle ────────────────────────────────────────────────────────
+
+
+CloseReasonLiteral = Literal[
+    "fp", "fixed", "suppressed", "wontfix", "auto_stale", "duplicate",
+    "ai_false_positive",
+]
+
+
+async def close_finding(
+    session: AsyncSession,
+    *,
+    finding_id: int,
+    reason: CloseReasonLiteral,
+    by: str,
+    note: str | None = None,
+    now: datetime | None = None,
+) -> None:
+    """Transition open → closed. Idempotent: closing an already-closed
+    finding overwrites the close metadata (use case: change reason).
+    """
+    if now is None:
+        now = datetime.now()
+    await session.execute(
+        update(FindingRow)
+        .where(FindingRow.id == finding_id)
+        .values(
+            status="closed",
+            closed_reason=reason,
+            closed_at=now,
+            closed_by=by,
+            closed_note=note,
+        )
+    )
+
+
+async def reopen_finding(
+    session: AsyncSession,
+    *,
+    finding_id: int,
+) -> None:
+    """Transition closed → open, clearing close metadata.
+
+    Use cases:
+      - User mis-suppressed and is undoing
+      - Code was marked fixed but scanner reports it again → reopen
+        explicitly (writer doesn't auto-reopen on scan)
+    """
+    await session.execute(
+        update(FindingRow)
+        .where(FindingRow.id == finding_id)
+        .values(
+            status="open",
+            closed_reason=None,
+            closed_at=None,
+            closed_by=None,
+            closed_note=None,
+        )
+    )
+
+
+# ── N:M finding-interface links (ADR-0015 §12) ───────────────────────
+
+
+ViaLiteral = Literal[
+    "direct_handler",        # finding line is inside the handler method body
+    "transitive_call",       # reached via call chain (CodeQL graph)
+    "cross_service_feign",   # reached via Feign cross-service call
+]
+
+
+async def link_finding_to_interface(
+    session: AsyncSession,
+    *,
+    finding_id: int,
+    interface_id: int,
+    via: ViaLiteral,
+    now: datetime | None = None,
+) -> FindingInterfaceLinkRow:
+    """Idempotent: re-linking same (finding, interface) returns existing row
+    without changing `via` (first link wins; you can `unlink_finding_from_interface`
+    + re-link to change `via`).
+    """
+    if now is None:
+        now = datetime.now()
+
+    existing = (await session.scalars(
+        select(FindingInterfaceLinkRow).where(
+            FindingInterfaceLinkRow.finding_id == finding_id,
+            FindingInterfaceLinkRow.interface_id == interface_id,
+        )
+    )).first()
+    if existing is not None:
+        return existing
+
+    row = FindingInterfaceLinkRow(
+        finding_id=finding_id,
+        interface_id=interface_id,
+        via=via,
+        created_at=now,
+    )
+    session.add(row)
+    await session.flush()
+    return row
+
+
+async def unlink_finding_from_interface(
+    session: AsyncSession,
+    *,
+    finding_id: int,
+    interface_id: int,
+) -> int:
+    """Returns the number of rows deleted (0 or 1)."""
+    from sqlalchemy import delete as sa_delete
+    result = await session.execute(
+        sa_delete(FindingInterfaceLinkRow).where(
+            FindingInterfaceLinkRow.finding_id == finding_id,
+            FindingInterfaceLinkRow.interface_id == interface_id,
+        )
+    )
+    return result.rowcount or 0
+
+
+async def interfaces_for_finding(
+    session: AsyncSession, finding_id: int
+) -> list[tuple[int, str]]:
+    """Returns [(interface_id, via), ...] for all interfaces this finding affects."""
+    stmt = (
+        select(
+            FindingInterfaceLinkRow.interface_id,
+            FindingInterfaceLinkRow.via,
+        )
+        .where(FindingInterfaceLinkRow.finding_id == finding_id)
+        .order_by(FindingInterfaceLinkRow.interface_id)
+    )
+    rows = (await session.execute(stmt)).all()
+    return [(r[0], r[1]) for r in rows]
+
+
+async def findings_for_interface(
+    session: AsyncSession, interface_id: int
+) -> list[int]:
+    """Returns the list of finding_ids that affect this interface."""
+    stmt = (
+        select(FindingInterfaceLinkRow.finding_id)
+        .where(FindingInterfaceLinkRow.interface_id == interface_id)
+        .order_by(FindingInterfaceLinkRow.finding_id)
+    )
+    rows = (await session.scalars(stmt)).all()
+    return list(rows)

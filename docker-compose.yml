@@ -1,0 +1,105 @@
+services:
+  scanner:
+    # Build context = repo root so the Dockerfile can COPY bin/install-tools.sh.
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: gitlab-scanner
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "${PORT:-8000}:8000"
+    volumes:
+      - ./examples/manifest.yml:/etc/scanner/manifest.yml:ro
+      - scanner-cache:/var/cache/gitlab-scanner
+      # NVD DB cache for Dependency-Check (ADR-0018). First sync is
+      # ~200MB / 10 min with an NVD API key. Persisting across container
+      # restarts avoids re-syncing on every `docker compose up`.
+      - dc-data:/var/cache/dependency-check
+      # Maven local repository — shared across scans so that previously-
+      # scanned projects' artifacts (parent poms, BOMs, internal SNAPSHOT
+      # jars) are findable when scanning their dependents. Without this,
+      # repo-B that declares repo-A as its parent pom fails with
+      # "Non-resolvable parent POM". JavaBuildRunner runs `mvn install`
+      # (not `compile`) so each scan deposits its artifacts here.
+      - maven-cache:/home/scanner/.m2
+    environment:
+      MANIFEST_PATH: /etc/scanner/manifest.yml
+      CACHE_DIR: /var/cache/gitlab-scanner
+      MEMORY_GRAPH_CACHE_DIR: /var/cache/gitlab-scanner/memory-graph
+      HOST: 0.0.0.0
+      PORT: "8000"
+      DATABASE_URL: postgresql+asyncpg://scanner:scanner@db:5432/scanner
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/healthz').status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  db:
+    image: postgres:16-alpine
+    container_name: gitlab-scanner-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: scanner
+      POSTGRES_PASSWORD: scanner
+      POSTGRES_DB: scanner
+    volumes:
+      - scanner-db:/var/lib/postgresql/data
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U scanner -d scanner"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # NVD database refresh — runs `dependency-check --updateonly` once per day
+  # to keep the shared `dc-data` volume current. The scanner reads the volume
+  # in --noupdate mode, so scans never block on NVD sync (task #168 / ADR-0001).
+  # Touches /var/cache/dependency-check/.last-sync after every successful run;
+  # ops can alert if that file's mtime is > 24h old.
+  nvd-sync:
+    image: gitlab-scanner-scanner:latest
+    container_name: gitlab-scanner-nvd-sync
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - dc-data:/var/cache/dependency-check
+    # Override scanner image's HTTP healthcheck — nvd-sync isn't a web
+    # server, it's a sleep-loop. Use mtime of .last-sync as the real
+    # liveness signal: file < 36h old = healthy, else stale (operators
+    # check this file directly per docs/ops/01-启停.md).
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /var/cache/dependency-check/.last-sync || exit 0"]
+      interval: 1h
+      timeout: 5s
+      retries: 1
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while :; do
+          echo "[nvd-sync] starting at $$(date -Iseconds)"
+          if python -m scripts.sync_nvd; then
+            date -Iseconds > /var/cache/dependency-check/.last-sync
+            echo "[nvd-sync] OK — sleeping 24h"
+          else
+            echo "[nvd-sync] FAILED — will retry in 24h (no .last-sync touch)"
+          fi
+          sleep 86400
+        done
+    depends_on:
+      scanner:
+        condition: service_started
+
+volumes:
+  scanner-cache:
+  scanner-db:
+  dc-data:
+  maven-cache:

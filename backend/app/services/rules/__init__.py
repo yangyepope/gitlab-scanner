@@ -1,0 +1,38 @@
+"""Rules registry — see ADR-0015 §10 and `registry.py` for full design.
+
+Public API:
+  - RuleRecord, RuleSource   — the data shape + plugin contract
+  - RulesRegistry            — central index across sources
+  - MasterRulesSource        — data/master_rules.json adapter
+  - AsvsSource               — data/rules/asvs/ adapter
+  - CATEGORY_TO_QUERIES      — HuntCategory → query mapping
+  - build_default_registry() — production registry with all sources wired
+"""
+from .asvs import AsvsSource
+from .master_rules import MasterRulesSource
+from .registry import CATEGORY_TO_QUERIES, RulesRegistry, format_rules_block
+from .source import RuleRecord, RuleSource
+
+
+def build_default_registry() -> RulesRegistry:
+    """Production registry with all built-in sources registered.
+
+    Sources are added in priority order; sources that fail to load file
+    silently produce empty record lists and the registry continues.
+    """
+    r = RulesRegistry()
+    r.register(MasterRulesSource())
+    r.register(AsvsSource())
+    return r
+
+
+__all__ = [
+    "AsvsSource",
+    "CATEGORY_TO_QUERIES",
+    "MasterRulesSource",
+    "RuleRecord",
+    "RuleSource",
+    "RulesRegistry",
+    "build_default_registry",
+    "format_rules_block",
+]

@@ -1,0 +1,50 @@
+# Dependabot: keeps Python dependencies (pyproject.toml) current with
+# weekly PRs. Renovate handles the binary tool versions in
+# bin/install-tools.sh (different file format), so the two systems
+# don't overlap. See docs/adr/0018-tool-and-data-freshness.md.
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/backend"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "08:00"
+      timezone: "Asia/Shanghai"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "python"
+    groups:
+      # Roll up minor + patch into a single weekly PR per ecosystem
+      # bucket; majors stay as separate PRs (they may need review).
+      pip-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
+    commit-message:
+      prefix: "deps(pip)"
+
+  # GitHub Actions workflow file pins (if/when we add CI).
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    labels:
+      - "dependencies"
+      - "ci"
+    commit-message:
+      prefix: "deps(ci)"
+
+  # Docker base images in backend/Dockerfile.
+  - package-ecosystem: "docker"
+    directory: "/backend"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 2
+    labels:
+      - "dependencies"
+      - "docker"
+    commit-message:
+      prefix: "deps(docker)"

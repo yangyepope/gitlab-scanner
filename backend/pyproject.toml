@@ -1,0 +1,46 @@
+[project]
+name = "gitlab-scanner"
+version = "0.0.1"
+description = "API-centric security scanner with GitLab change detection"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.0",
+    "pydantic-settings>=2.0",
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.30",
+    "pyyaml>=6.0",
+    "httpx>=0.24",
+    "tenacity>=8.0",
+    "sqlalchemy[asyncio]>=2.0",
+    "asyncpg>=0.29",
+    "aiosqlite>=0.19",
+    "alembic>=1.13",
+    # Semgrep ships as a Python package; the rest of the OSS tools
+    # (trivy / trufflehog / codeql / spotbugs / findsecbugs) are
+    # binary downloads handled by bin/install-tools.sh.
+    "semgrep>=1.85",
+]
+
+[project.optional-dependencies]
+test = [
+    "pytest>=7.0",
+    "pytest-asyncio>=0.21",
+    "httpx>=0.24",
+]
+
+[project.scripts]
+gitlab-scanner = "app.main:main"
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["app/tests"]
+pythonpath = ["."]

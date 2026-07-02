@@ -1,0 +1,45 @@
+# ── Python ─────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+.eggs/
+
+# ── Virtualenvs ────────────────────────────────────
+.venv/
+venv/
+env/
+ENV/
+
+# ── Env / secrets ──────────────────────────────────
+.env
+.env.local
+.env.*.local
+
+# ── OS / editors ───────────────────────────────────
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# ── Project-specific ───────────────────────────────
+# Local source code cache (downloaded from GitLab)
+/tmp/aisec-source-cache/
+# Image clipboard pastes
+Snipaste_*.png
+# Raw rule-data staging area (offline inputs for scripts/ rule generation,
+# 70M of vendor dumps). The RUNTIME payload lives at backend/data/ and IS
+# committed — see backend/Dockerfile "Rule data" comment.
+/data/
+# Generated scan reports (per-service markdown/json artifacts)
+/reports/

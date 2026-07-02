@@ -1,0 +1,1189 @@
+<mxfile host="app.diagrams.net" agent="gitlab-scanner" version="24.0.0">
+  <diagram id="page-1" name="1. 系统架构（模块分层）">
+    <mxGraphModel dx="1422" dy="757" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1000" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title -->
+        <mxCell id="title1" value="GitLab Security Scanner — 系统架构（Phase 1）" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=20;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="1520" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- External: GitLab -->
+        <mxCell id="gitlab" value="GitLab Server&#10;（Group / Project Webhooks）" style="shape=cloud;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="660" y="80" width="280" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- Layer 1: API -->
+        <mxCell id="layer-api" value="① API 层 (app/api/)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;fontStyle=1;verticalAlign=top;align=left;spacingLeft=15" vertex="1" parent="1">
+          <mxGeometry x="80" y="200" width="1440" height="160" as="geometry" />
+        </mxCell>
+        <mxCell id="route-webhook" value="POST /api/webhook&#10;routes/webhook.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=12" vertex="1" parent="1">
+          <mxGeometry x="120" y="250" width="240" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="route-health" value="GET /healthz&#10;GET /api/healthz&#10;routes/health.py" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=12" vertex="1" parent="1">
+          <mxGeometry x="400" y="250" width="200" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="api-deps" value="deps.py&#10;CoordinatorDep / ManifestDep&#10;WebhookSecretDep&#10;（FastAPI Dependencies）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=12;dashed=1" vertex="1" parent="1">
+          <mxGeometry x="640" y="250" width="280" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="api-main" value="api/main.py&#10;api_router 聚合" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=12" vertex="1" parent="1">
+          <mxGeometry x="960" y="250" width="200" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="app-main" value="app/main.py&#10;create_app() factory&#10;启动入口" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="1200" y="250" width="280" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- Layer 2: Services -->
+        <mxCell id="layer-svc" value="② 服务层 (app/services/)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=14;fontStyle=1;verticalAlign=top;align=left;spacingLeft=15" vertex="1" parent="1">
+          <mxGeometry x="80" y="400" width="1440" height="200" as="geometry" />
+        </mxCell>
+        <mxCell id="svc-parser" value="parser.py&#10;&#10;GitLab JSON → ChangeEvent&#10;（纯函数）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=12" vertex="1" parent="1">
+          <mxGeometry x="120" y="450" width="220" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="svc-mapper" value="mapper.py&#10;&#10;ChangeEvent → ServiceChange[]&#10;（纯函数；三种布局统一）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=12" vertex="1" parent="1">
+          <mxGeometry x="370" y="450" width="240" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="svc-coord" value="coordinator.py&#10;&#10;ScanCoordinator&#10;• 去重（dedup_key）&#10;• 超越（supersession_key）&#10;• main 不取消" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="640" y="450" width="240" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="svc-manifest" value="manifest.py&#10;&#10;ServiceGroupManifest&#10;• services_for_repo()&#10;• validate_layout()" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=12" vertex="1" parent="1">
+          <mxGeometry x="910" y="450" width="240" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="svc-loader" value="manifest_loader.py&#10;&#10;YAML → ServiceGroupManifest&#10;启动时调用" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=12" vertex="1" parent="1">
+          <mxGeometry x="1180" y="450" width="240" height="120" as="geometry" />
+        </mxCell>
+
+        <!-- Layer 3: Models -->
+        <mxCell id="layer-model" value="③ 数据模型 (app/models/)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=14;fontStyle=1;verticalAlign=top;align=left;spacingLeft=15" vertex="1" parent="1">
+          <mxGeometry x="80" y="640" width="900" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="model-event" value="event.py&#10;&#10;ChangeEvent" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=12" vertex="1" parent="1">
+          <mxGeometry x="120" y="690" width="200" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="model-scan" value="scan.py&#10;&#10;ScanTask / ScanStatus" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=12" vertex="1" parent="1">
+          <mxGeometry x="360" y="690" width="200" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="model-svc" value="service.py&#10;&#10;Service / ServiceGroup&#10;ServiceChange / ServiceType" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=12" vertex="1" parent="1">
+          <mxGeometry x="600" y="690" width="320" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- Layer 4: Core -->
+        <mxCell id="layer-core" value="④ 核心 (app/core/)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=14;fontStyle=1;verticalAlign=top;align=left;spacingLeft=15" vertex="1" parent="1">
+          <mxGeometry x="1010" y="640" width="510" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="core-config" value="config.py&#10;&#10;Settings (pydantic-settings)&#10;.env / env 变量加载" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#b85450;fontSize=12" vertex="1" parent="1">
+          <mxGeometry x="1040" y="690" width="240" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="core-log" value="logging.py&#10;&#10;统一日志格式" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#b85450;fontSize=12" vertex="1" parent="1">
+          <mxGeometry x="1300" y="690" width="200" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- Layer 5: Scanner (pluggable) -->
+        <mxCell id="layer-scanner" value="⑤ Scanner（可插拔）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=14;fontStyle=1;verticalAlign=top;align=left;spacingLeft=15;dashed=1" vertex="1" parent="1">
+          <mxGeometry x="80" y="820" width="1440" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="scanner-mock" value="Phase 1：_default_mock_scanner&#10;&#10;只打 log，不真扫描" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=12" vertex="1" parent="1">
+          <mxGeometry x="120" y="870" width="320" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="scanner-real" value="Phase 2：真扫描器（未实现）&#10;&#10;拉源码 → Semgrep → CodeQL → AI 后处理 → 报告" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#9673a6;fontSize=12;dashed=1;fontStyle=2" vertex="1" parent="1">
+          <mxGeometry x="500" y="870" width="780" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="scanner-contract" value="ScannerFn Protocol&#10;契约：响应 CancelledError + 清理资源" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=11;fontStyle=2" vertex="1" parent="1">
+          <mxGeometry x="1320" y="870" width="180" height="70" as="geometry" />
+        </mxCell>
+
+        <!-- Arrows: GitLab → webhook route -->
+        <mxCell id="arrow-gl-wh" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;strokeColor=#6c8ebf;strokeWidth=2" edge="1" parent="1" source="gitlab" target="route-webhook">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Arrows: webhook route → services -->
+        <mxCell id="arrow-wh-parser" style="endArrow=classic;html=1;strokeColor=#82b366" edge="1" parent="1" source="route-webhook" target="svc-parser">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow-wh-mapper" style="endArrow=classic;html=1;strokeColor=#82b366" edge="1" parent="1" source="route-webhook" target="svc-mapper">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow-wh-coord" style="endArrow=classic;html=1;strokeColor=#82b366" edge="1" parent="1" source="route-webhook" target="svc-coord">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Arrows: mapper → manifest -->
+        <mxCell id="arrow-mapper-manifest" style="endArrow=classic;html=1;strokeColor=#82b366;dashed=1" edge="1" parent="1" source="svc-mapper" target="svc-manifest">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Arrows: coord → scanner -->
+        <mxCell id="arrow-coord-scanner" style="endArrow=classic;html=1;strokeColor=#9673a6;strokeWidth=2" edge="1" parent="1" source="svc-coord" target="scanner-mock">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Arrows: loader → manifest -->
+        <mxCell id="arrow-loader-manifest" style="endArrow=classic;html=1;strokeColor=#82b366" edge="1" parent="1" source="svc-loader" target="svc-manifest">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Arrows: app-main → coord (creates) -->
+        <mxCell id="arrow-app-coord" style="endArrow=classic;html=1;strokeColor=#6c8ebf;dashed=1" edge="1" parent="1" source="app-main" target="svc-coord">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow-app-loader" style="endArrow=classic;html=1;strokeColor=#6c8ebf;dashed=1" edge="1" parent="1" source="app-main" target="svc-loader">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Arrow: config → app-main -->
+        <mxCell id="arrow-cfg-app" style="endArrow=classic;html=1;strokeColor=#b85450;dashed=1" edge="1" parent="1" source="core-config" target="app-main">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Legend -->
+        <mxCell id="legend" value="边类型：&#10;━━━ 调用关系&#10;┄┄┄ 配置 / 依赖注入&#10;&#10;层颜色：&#10;蓝色 → API&#10;绿色 → 业务服务&#10;黄色 → 数据模型&#10;红色 → 核心基础设施&#10;紫色 → 可插拔 Scanner" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;align=left;verticalAlign=top;spacingLeft=10;spacingTop=10;fontSize=10" vertex="1" parent="1">
+          <mxGeometry x="40" y="80" width="280" height="120" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+
+  <diagram id="page-2" name="2. Push 事件完整流程">
+    <mxGraphModel dx="1422" dy="757" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Title -->
+        <mxCell id="title2" value="场景 1：标准 Push 事件的完整流程（多 repo / 单服务）" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=18;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="1520" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- Lifelines (sequence diagram) -->
+        <mxCell id="ll-dev" value="开发者" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="60" y="80" width="100" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="ll-dev-line" style="endArrow=none;html=1;dashed=1;strokeColor=#6c8ebf" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="110" y="120" as="sourcePoint" />
+            <mxPoint x="110" y="1040" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="ll-gl" value="GitLab" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="270" y="80" width="100" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="ll-gl-line" style="endArrow=none;html=1;dashed=1;strokeColor=#6c8ebf" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="320" y="120" as="sourcePoint" />
+            <mxPoint x="320" y="1040" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="ll-api" value="webhook handler" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="500" y="80" width="140" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="ll-api-line" style="endArrow=none;html=1;dashed=1;strokeColor=#6c8ebf" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="570" y="120" as="sourcePoint" />
+            <mxPoint x="570" y="1040" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="ll-parser" value="parser" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="740" y="80" width="100" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="ll-parser-line" style="endArrow=none;html=1;dashed=1;strokeColor=#82b366" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="790" y="120" as="sourcePoint" />
+            <mxPoint x="790" y="1040" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="ll-mapper" value="mapper" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="900" y="80" width="100" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="ll-mapper-line" style="endArrow=none;html=1;dashed=1;strokeColor=#82b366" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="950" y="120" as="sourcePoint" />
+            <mxPoint x="950" y="1040" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="ll-manifest" value="Manifest" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="1060" y="80" width="100" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="ll-manifest-line" style="endArrow=none;html=1;dashed=1;strokeColor=#82b366" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1110" y="120" as="sourcePoint" />
+            <mxPoint x="1110" y="1040" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="ll-coord" value="ScanCoordinator" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="1220" y="80" width="140" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="ll-coord-line" style="endArrow=none;html=1;dashed=1;strokeColor=#82b366" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1290" y="120" as="sourcePoint" />
+            <mxPoint x="1290" y="1040" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="ll-scanner" value="Scanner&#10;(mock)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="1430" y="80" width="100" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="ll-scanner-line" style="endArrow=none;html=1;dashed=1;strokeColor=#9673a6" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1480" y="120" as="sourcePoint" />
+            <mxPoint x="1480" y="1040" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 1: dev → gitlab -->
+        <mxCell id="msg1" value="① git push feature/login" style="endArrow=classic;html=1;strokeWidth=2" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="110" y="160" as="sourcePoint" />
+            <mxPoint x="320" y="160" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 2: gitlab → api -->
+        <mxCell id="msg2" value="② POST /api/webhook&#10;X-Gitlab-Token: secret&#10;{push payload}" style="endArrow=classic;html=1;strokeWidth=2" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="320" y="220" as="sourcePoint" />
+            <mxPoint x="570" y="220" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 3: api → self (token check) -->
+        <mxCell id="msg3" value="③ hmac.compare_digest(token, secret)&#10;（防时序攻击）" style="endArrow=classic;html=1;curved=1" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="570" y="300" as="sourcePoint" />
+            <mxPoint x="570" y="340" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="700" y="320" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 4: api → parser -->
+        <mxCell id="msg4" value="④ parse_gitlab_webhook(payload)" style="endArrow=classic;html=1" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="570" y="390" as="sourcePoint" />
+            <mxPoint x="790" y="390" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 5: parser back -->
+        <mxCell id="msg5" value="⑤ ChangeEvent { event_type=push,&#10;repo_url, ref, after_sha, changed_files }" style="endArrow=classic;html=1;dashed=1" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="790" y="450" as="sourcePoint" />
+            <mxPoint x="570" y="450" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 6: api → mapper -->
+        <mxCell id="msg6" value="⑥ map_to_services(event, manifest)" style="endArrow=classic;html=1" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="570" y="510" as="sourcePoint" />
+            <mxPoint x="950" y="510" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 7: mapper → manifest -->
+        <mxCell id="msg7" value="⑦ services_for_repo(repo_url)" style="endArrow=classic;html=1" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="950" y="560" as="sourcePoint" />
+            <mxPoint x="1110" y="560" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 8: manifest → mapper -->
+        <mxCell id="msg8" value="⑧ [Service(sts)]" style="endArrow=classic;html=1;dashed=1" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1110" y="610" as="sourcePoint" />
+            <mxPoint x="950" y="610" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 9: mapper → api -->
+        <mxCell id="msg9" value="⑨ [ServiceChange(sts, scoped_files=[...])]" style="endArrow=classic;html=1;dashed=1" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="950" y="670" as="sourcePoint" />
+            <mxPoint x="570" y="670" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 10: api → coord -->
+        <mxCell id="msg10" value="⑩ await coordinator.submit(sc)" style="endArrow=classic;html=1" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="570" y="730" as="sourcePoint" />
+            <mxPoint x="1290" y="730" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 11: coord → scanner (async create_task) -->
+        <mxCell id="msg11" value="⑪ asyncio.create_task(scanner(sc))&#10;（不等返回）" style="endArrow=classic;html=1;strokeColor=#9673a6" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1290" y="790" as="sourcePoint" />
+            <mxPoint x="1480" y="790" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 12: coord → api -->
+        <mxCell id="msg12" value="⑫ ScanTask(status=QUEUED, task_id)" style="endArrow=classic;html=1;dashed=1" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1290" y="850" as="sourcePoint" />
+            <mxPoint x="570" y="850" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 13: api → gitlab -->
+        <mxCell id="msg13" value="⑬ 200 OK { status:accepted, tasks:[...] }" style="endArrow=classic;html=1;dashed=1;strokeWidth=2" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="570" y="910" as="sourcePoint" />
+            <mxPoint x="320" y="910" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 14: async scanner runs -->
+        <mxCell id="msg14" value="⑭ MOCK SCAN log" style="endArrow=classic;html=1;curved=1;strokeColor=#9673a6" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1480" y="980" as="sourcePoint" />
+            <mxPoint x="1480" y="1020" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="1560" y="1000" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Annotations -->
+        <mxCell id="note-sync" value="同步阶段（&lt;50ms 完成）&#10;HTTP 在此回 200" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="40" y="850" width="220" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="note-async" value="异步阶段&#10;Scanner 在后台跑&#10;不阻塞 webhook" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="40" y="980" width="220" height="60" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+
+  <diagram id="page-3" name="3. Monorepo Fan-out">
+    <mxGraphModel dx="1422" dy="757" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1000" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title3" value="场景 2：Monorepo 一次 Push 影响多个服务（fan-out）" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=18;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="1520" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- Input -->
+        <mxCell id="input" value="一次 push 推到 mono.git 的 main 分支&#10;&#10;changed_files = [&#10;  services/a/Foo.java,&#10;  services/b/Bar.java,&#10;  shared/Logger.java,&#10;  README.md&#10;]" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;align=left;spacingLeft=15" vertex="1" parent="1">
+          <mxGeometry x="40" y="100" width="360" height="180" as="geometry" />
+        </mxCell>
+
+        <!-- Manifest -->
+        <mxCell id="manifest" value="ServiceGroupManifest（同 repo 4 个服务）&#10;&#10;svc-a    path=services/a    type=service&#10;svc-b    path=services/b    type=service&#10;shared   path=shared        type=library&#10;docs     path=docs          type=service" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;align=left;spacingLeft=15" vertex="1" parent="1">
+          <mxGeometry x="40" y="320" width="360" height="180" as="geometry" />
+        </mxCell>
+
+        <!-- Mapper box -->
+        <mxCell id="mapper-box" value="map_to_services()&#10;&#10;按 path_in_repo 过滤每个服务" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=13;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="500" y="200" width="200" height="200" as="geometry" />
+        </mxCell>
+
+        <!-- Output: 3 ServiceChanges -->
+        <mxCell id="sc-a" value="ServiceChange&#10;&#10;service: svc-a&#10;scoped_files:&#10;  • services/a/Foo.java" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;align=left;spacingLeft=10" vertex="1" parent="1">
+          <mxGeometry x="800" y="80" width="240" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-b" value="ServiceChange&#10;&#10;service: svc-b&#10;scoped_files:&#10;  • services/b/Bar.java" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;align=left;spacingLeft=10" vertex="1" parent="1">
+          <mxGeometry x="800" y="240" width="240" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-shared" value="ServiceChange&#10;&#10;service: shared&#10;scoped_files:&#10;  • shared/Logger.java" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;align=left;spacingLeft=10" vertex="1" parent="1">
+          <mxGeometry x="800" y="400" width="240" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="sc-dropped" value="docs 服务 → 没有匹配文件&#10;返回空 list，被丢弃" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#999999;fontSize=11;align=left;spacingLeft=10;fontStyle=2" vertex="1" parent="1">
+          <mxGeometry x="800" y="560" width="240" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="readme-dropped" value="README.md 不属于任何服务的 path&#10;→ 丢弃" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#999999;fontSize=11;align=left;spacingLeft=10;fontStyle=2" vertex="1" parent="1">
+          <mxGeometry x="800" y="680" width="240" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Coordinator -->
+        <mxCell id="coord-box" value="ScanCoordinator&#10;&#10;并行 submit&#10;asyncio.gather()" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=13;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="1140" y="200" width="180" height="200" as="geometry" />
+        </mxCell>
+
+        <!-- 3 parallel scan tasks -->
+        <mxCell id="task-a" value="ScanTask&#10;svc-a&#10;status=QUEUED" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1400" y="100" width="160" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="task-b" value="ScanTask&#10;svc-b&#10;status=QUEUED" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1400" y="260" width="160" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="task-shared" value="ScanTask&#10;shared&#10;status=QUEUED" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1400" y="420" width="160" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- Arrows -->
+        <mxCell id="a1" style="endArrow=classic;html=1;strokeWidth=2" edge="1" parent="1" source="input" target="mapper-box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a2" style="endArrow=classic;html=1;strokeWidth=2;dashed=1" edge="1" parent="1" source="manifest" target="mapper-box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a3" style="endArrow=classic;html=1" edge="1" parent="1" source="mapper-box" target="sc-a">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a4" style="endArrow=classic;html=1" edge="1" parent="1" source="mapper-box" target="sc-b">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a5" style="endArrow=classic;html=1" edge="1" parent="1" source="mapper-box" target="sc-shared">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a6" style="endArrow=classic;html=1" edge="1" parent="1" source="sc-a" target="coord-box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a7" style="endArrow=classic;html=1" edge="1" parent="1" source="sc-b" target="coord-box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a8" style="endArrow=classic;html=1" edge="1" parent="1" source="sc-shared" target="coord-box">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a9" style="endArrow=classic;html=1;strokeColor=#9673a6" edge="1" parent="1" source="coord-box" target="task-a">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a10" style="endArrow=classic;html=1;strokeColor=#9673a6" edge="1" parent="1" source="coord-box" target="task-b">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="a11" style="endArrow=classic;html=1;strokeColor=#9673a6" edge="1" parent="1" source="coord-box" target="task-shared">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Bottom note -->
+        <mxCell id="note-key" value="关键设计：&#10;&#10;• dedup_key = service.name + sha&#10;  → 同 SHA 不同服务，**不会**去重&#10;&#10;• supersession_key 各不相同&#10;  → 三个 task **并行** 执行&#10;&#10;• HTTP 响应在 submit 完成后立即返回&#10;  → status=&quot;accepted&quot;, services_affected=3" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;align=left;spacingLeft=15" vertex="1" parent="1">
+          <mxGeometry x="40" y="540" width="500" height="200" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+
+  <diagram id="page-4" name="4. 调度规则（dedup + supersession）">
+    <mxGraphModel dx="1422" dy="757" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title4" value="ScanCoordinator 调度规则" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=18;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="1520" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- ─────── Section A: Dedup ─────── -->
+        <mxCell id="sectA" value="A. 去重（dedup）—— 同 SHA 不重扫" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=14;fontStyle=1;verticalAlign=top;align=left;spacingLeft=15" vertex="1" parent="1">
+          <mxGeometry x="40" y="80" width="1520" height="280" as="geometry" />
+        </mxCell>
+        <mxCell id="d-evt1" value="第 1 次 webhook&#10;sha=AAA" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="80" y="160" width="160" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="d-check1" value="dedup_key &quot;sts@AAA&quot;&#10;in _seen_dedup？&#10;NO" style="rhombus;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656" vertex="1" parent="1">
+          <mxGeometry x="300" y="140" width="180" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="d-add1" value="加入 _seen_dedup&#10;创建 ScanTask(QUEUED)&#10;起 asyncio.Task" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366" vertex="1" parent="1">
+          <mxGeometry x="540" y="160" width="220" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="d-resp1" value="返回 ScanTask&#10;status=QUEUED&#10;Scanner 跑起来" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6" vertex="1" parent="1">
+          <mxGeometry x="820" y="160" width="180" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="d-evt2" value="第 2 次 webhook&#10;sha=AAA（同 SHA）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="80" y="260" width="160" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="d-check2" value="dedup_key &quot;sts@AAA&quot;&#10;in _seen_dedup？&#10;YES" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fecaca;strokeColor=#b85450" vertex="1" parent="1">
+          <mxGeometry x="300" y="240" width="180" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="d-deduped" value="ScanTask(DEDUPED)&#10;不调度任何 Scanner" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fecaca;strokeColor=#b85450;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="540" y="260" width="220" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="d-resp2" value="返回 ScanTask&#10;status=DEDUPED" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6" vertex="1" parent="1">
+          <mxGeometry x="820" y="260" width="180" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="da1" style="endArrow=classic;html=1" edge="1" parent="1" source="d-evt1" target="d-check1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="da2" style="endArrow=classic;html=1" edge="1" parent="1" source="d-check1" target="d-add1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="da3" style="endArrow=classic;html=1" edge="1" parent="1" source="d-add1" target="d-resp1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="da4" style="endArrow=classic;html=1" edge="1" parent="1" source="d-evt2" target="d-check2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="da5" style="endArrow=classic;html=1" edge="1" parent="1" source="d-check2" target="d-deduped">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="da6" style="endArrow=classic;html=1" edge="1" parent="1" source="d-deduped" target="d-resp2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="d-note" value="dedup_key = f&quot;{service.name}@{after_sha}&quot;&#10;&#10;Monorepo 关键：用 service.name 而非 repo_url&#10;→ 同 SHA 不同服务，dedup_key 不同，不会去重" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11;align=left;spacingLeft=10" vertex="1" parent="1">
+          <mxGeometry x="1100" y="160" width="440" height="160" as="geometry" />
+        </mxCell>
+
+        <!-- ─────── Section B: Supersession ─────── -->
+        <mxCell id="sectB" value="B. 超越（supersession）—— 同分支新事件取消旧的" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=14;fontStyle=1;verticalAlign=top;align=left;spacingLeft=15" vertex="1" parent="1">
+          <mxGeometry x="40" y="400" width="1520" height="280" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s-evt1" value="T=0s push&#10;feature/x sha=AAA" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="80" y="470" width="160" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="s-task1" value="ScanTask(AAA) 起来&#10;放入 _active_by_key&#10;scanner 开始扫" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366" vertex="1" parent="1">
+          <mxGeometry x="300" y="470" width="200" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="s-running" value="扫描中…&#10;（预计 60s）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6" vertex="1" parent="1">
+          <mxGeometry x="560" y="470" width="160" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s-evt2" value="T=10s push&#10;feature/x sha=BBB" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="80" y="570" width="160" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="s-check" value="supersession_key&#10;&quot;branch:feature/x&quot;&#10;已存在？" style="rhombus;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656" vertex="1" parent="1">
+          <mxGeometry x="300" y="550" width="180" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="s-cancel" value="existing_task.cancel()&#10;→ 旧 task 收到 CancelledError&#10;→ 清理资源后退出&#10;→ status=CANCELLED" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fecaca;strokeColor=#b85450" vertex="1" parent="1">
+          <mxGeometry x="540" y="560" width="240" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="s-new" value="ScanTask(BBB) 启动&#10;替换 _active_by_key&#10;scanner 重新开始" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366" vertex="1" parent="1">
+          <mxGeometry x="820" y="570" width="200" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sa1" style="endArrow=classic;html=1" edge="1" parent="1" source="s-evt1" target="s-task1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="sa2" style="endArrow=classic;html=1" edge="1" parent="1" source="s-task1" target="s-running">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="sa3" style="endArrow=classic;html=1" edge="1" parent="1" source="s-evt2" target="s-check">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="sa4" value="YES" style="endArrow=classic;html=1;fontSize=10" edge="1" parent="1" source="s-check" target="s-cancel">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="sa5" style="endArrow=classic;html=1" edge="1" parent="1" source="s-cancel" target="s-new">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="s-note" value="supersession_key 算法：&#10;&#10;• main / master push → None（不超越，永远跑完）&#10;• MR 事件 → f&quot;mr:{service.name}#{mr_iid}&quot;&#10;• 其他 push → f&quot;branch:{service.name}@{ref}&quot;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11;align=left;spacingLeft=10" vertex="1" parent="1">
+          <mxGeometry x="1100" y="470" width="440" height="160" as="geometry" />
+        </mxCell>
+
+        <!-- ─────── Section C: Main 不取消 ─────── -->
+        <mxCell id="sectC" value="C. main 分支永不取消（最终兜底）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=14;fontStyle=1;verticalAlign=top;align=left;spacingLeft=15" vertex="1" parent="1">
+          <mxGeometry x="40" y="720" width="1520" height="260" as="geometry" />
+        </mxCell>
+
+        <mxCell id="m-evt1" value="T=0s push&#10;main sha=AAA" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="80" y="790" width="160" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="m-check" value="is_main_branch_push?&#10;is True&#10;→ supersession_key=None" style="rhombus;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366" vertex="1" parent="1">
+          <mxGeometry x="300" y="770" width="200" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="m-task1" value="ScanTask(AAA) 起来&#10;不进入 _active_by_key" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6" vertex="1" parent="1">
+          <mxGeometry x="560" y="790" width="200" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="m-evt2" value="T=5s push&#10;main sha=BBB&#10;（另一个 MR 合进来）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf" vertex="1" parent="1">
+          <mxGeometry x="80" y="890" width="160" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="m-noop" value="supersession_key=None&#10;→ 不查 _active_by_key&#10;→ 不取消任何任务" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366" vertex="1" parent="1">
+          <mxGeometry x="300" y="890" width="200" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="m-task2" value="ScanTask(BBB) 也起来&#10;两个任务并行跑完" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="560" y="890" width="200" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="ma1" style="endArrow=classic;html=1" edge="1" parent="1" source="m-evt1" target="m-check">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ma2" style="endArrow=classic;html=1" edge="1" parent="1" source="m-check" target="m-task1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ma3" style="endArrow=classic;html=1" edge="1" parent="1" source="m-evt2" target="m-noop">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ma4" style="endArrow=classic;html=1" edge="1" parent="1" source="m-noop" target="m-task2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="m-note" value="为什么 main 特殊：&#10;&#10;main 上每个 commit 都代表「已上线代码」。&#10;每次都需要独立完整的扫描记录，&#10;作为最终兜底，绝不能因为下一个 commit&#10;就把当前的扫描砍掉。" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=11;align=left;spacingLeft=10" vertex="1" parent="1">
+          <mxGeometry x="1100" y="790" width="440" height="160" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+
+  <diagram id="page-5" name="5. ScanTask 状态机">
+    <mxGraphModel dx="1422" dy="757" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1400" pageHeight="900" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title5" value="ScanTask 状态机" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=18;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="1320" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- States -->
+        <mxCell id="st-start" value="●&#10;start" style="ellipse;whiteSpace=wrap;html=1;fillColor=#000000;strokeColor=#000000;fontColor=#ffffff;fontSize=10" vertex="1" parent="1">
+          <mxGeometry x="640" y="100" width="60" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="st-queued" value="QUEUED&#10;&#10;入队，等 asyncio&#10;调度执行" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="580" y="220" width="180" height="100" as="geometry" />
+        </mxCell>
+
+        <mxCell id="st-running" value="RUNNING&#10;&#10;_run() 内&#10;scanner(sc) 进行中" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="580" y="400" width="180" height="100" as="geometry" />
+        </mxCell>
+
+        <mxCell id="st-completed" value="COMPLETED&#10;&#10;scanner 正常返回" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="320" y="580" width="180" height="80" as="geometry" />
+        </mxCell>
+
+        <mxCell id="st-cancelled" value="CANCELLED&#10;&#10;被新事件超越&#10;或 cancel-before-yield" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fecaca;strokeColor=#b85450;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="580" y="580" width="180" height="80" as="geometry" />
+        </mxCell>
+
+        <mxCell id="st-failed" value="FAILED&#10;&#10;scanner 抛非 Cancel 异常&#10;error 字段含异常信息" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fecaca;strokeColor=#b85450;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="840" y="580" width="180" height="80" as="geometry" />
+        </mxCell>
+
+        <mxCell id="st-deduped" value="DEDUPED&#10;&#10;dedup_key 已存在&#10;直接终态，不调 scanner" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="1080" y="220" width="200" height="100" as="geometry" />
+        </mxCell>
+
+        <mxCell id="st-end" value="◉" style="ellipse;whiteSpace=wrap;html=1;fillColor=#000000;strokeColor=#000000;fontColor=#ffffff;fontSize=14" vertex="1" parent="1">
+          <mxGeometry x="640" y="740" width="60" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Transitions -->
+        <mxCell id="t1" value="submit()&#10;入队" style="endArrow=classic;html=1;fontSize=10" edge="1" parent="1" source="st-start" target="st-queued">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="t2" value="dedup_key 已见" style="endArrow=classic;html=1;fontSize=10;strokeColor=#9673a6" edge="1" parent="1" source="st-start" target="st-deduped">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="t3" value="_run() 拿到执行权" style="endArrow=classic;html=1;fontSize=10" edge="1" parent="1" source="st-queued" target="st-running">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="t3b" value="cancel-before-yield&#10;(done_callback 兜底)" style="endArrow=classic;html=1;fontSize=10;strokeColor=#b85450;dashed=1" edge="1" parent="1" source="st-queued" target="st-cancelled">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="900" y="270" />
+              <mxPoint x="900" y="540" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="t4" value="scanner 返回" style="endArrow=classic;html=1;fontSize=10" edge="1" parent="1" source="st-running" target="st-completed">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="t5" value="CancelledError&#10;(超越触发)" style="endArrow=classic;html=1;fontSize=10;strokeColor=#b85450" edge="1" parent="1" source="st-running" target="st-cancelled">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="t6" value="其他异常" style="endArrow=classic;html=1;fontSize=10;strokeColor=#b85450" edge="1" parent="1" source="st-running" target="st-failed">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="t7" style="endArrow=classic;html=1;fontSize=10" edge="1" parent="1" source="st-completed" target="st-end">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="t8" style="endArrow=classic;html=1;fontSize=10" edge="1" parent="1" source="st-cancelled" target="st-end">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="t9" style="endArrow=classic;html=1;fontSize=10" edge="1" parent="1" source="st-failed" target="st-end">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="t10" style="endArrow=classic;html=1;fontSize=10" edge="1" parent="1" source="st-deduped" target="st-end">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1180" y="780" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Notes -->
+        <mxCell id="note-finally" value="所有终态都会触发&#10;task.finished_at = datetime.now()&#10;（finally 块）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;fontSize=10;fontStyle=2" vertex="1" parent="1">
+          <mxGeometry x="80" y="740" width="280" height="60" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+
+  <diagram id="page-6" name="6. 异常路径决策">
+    <mxGraphModel dx="1422" dy="757" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1200" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title6" value="Webhook 处理的全部分支（HTTP 响应码 + 行为）" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=18;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="1520" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- Start -->
+        <mxCell id="x-start" value="POST /api/webhook" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=13;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="680" y="80" width="240" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Step 1: Token check -->
+        <mxCell id="x-token" value="Token 校验&#10;hmac.compare_digest" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12" vertex="1" parent="1">
+          <mxGeometry x="680" y="180" width="240" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="x-403" value="403 Forbidden&#10;&quot;invalid X-Gitlab-Token&quot;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fecaca;strokeColor=#b85450;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="1080" y="200" width="240" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Step 2: JSON -->
+        <mxCell id="x-json" value="解析 request.json()" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12" vertex="1" parent="1">
+          <mxGeometry x="680" y="320" width="240" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="x-400" value="400 Bad Request&#10;&quot;invalid JSON body&quot;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fecaca;strokeColor=#b85450;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="1080" y="340" width="240" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Step 3: Parser -->
+        <mxCell id="x-parse" value="parse_gitlab_webhook" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12" vertex="1" parent="1">
+          <mxGeometry x="680" y="460" width="240" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="x-200-unsup" value="200 OK&#10;{status:&quot;ignored&quot;,&#10;reason:&quot;unsupported object_kind&quot;}&#10;&#10;触发：issue / note / pipeline / approve" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;align=left;spacingLeft=10" vertex="1" parent="1">
+          <mxGeometry x="1080" y="440" width="320" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="x-200-malformed" value="200 OK&#10;{status:&quot;ignored&quot;,&#10;reason:&quot;malformed&quot;}&#10;&#10;触发：缺关键字段 / Pydantic 校验失败" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;align=left;spacingLeft=10" vertex="1" parent="1">
+          <mxGeometry x="200" y="440" width="320" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- Step 4: Mapper -->
+        <mxCell id="x-map" value="map_to_services" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12" vertex="1" parent="1">
+          <mxGeometry x="680" y="600" width="240" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="x-200-deferred" value="200 OK&#10;{status:&quot;deferred&quot;,&#10;reason:&quot;MR enrichment needed&quot;}&#10;&#10;触发：MR 事件（changed_files=None）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;align=left;spacingLeft=10" vertex="1" parent="1">
+          <mxGeometry x="1080" y="580" width="320" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- Step 5: Has any service? -->
+        <mxCell id="x-empty" value="service_changes 非空？" style="rhombus;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=12" vertex="1" parent="1">
+          <mxGeometry x="680" y="740" width="240" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="x-200-norepo" value="200 OK&#10;{status:&quot;ignored&quot;,&#10;reason:&quot;repo not in manifest&quot; / no matching service}" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;align=left;spacingLeft=10" vertex="1" parent="1">
+          <mxGeometry x="200" y="720" width="320" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- Step 6: Submit -->
+        <mxCell id="x-submit" value="并行 coordinator.submit()&#10;每个 ServiceChange 一次" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="680" y="880" width="240" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="x-200-ok" value="200 OK&#10;{status:&quot;accepted&quot;,&#10;services_affected:N,&#10;tasks:[...]}" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="680" y="1000" width="240" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- Arrows for the main flow -->
+        <mxCell id="xa1" style="endArrow=classic;html=1;strokeWidth=2" edge="1" parent="1" source="x-start" target="x-token">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="xa1b" value="不匹配" style="endArrow=classic;html=1;fontSize=10;strokeColor=#b85450" edge="1" parent="1" source="x-token" target="x-403">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="xa2" value="OK" style="endArrow=classic;html=1;fontSize=10;strokeWidth=2" edge="1" parent="1" source="x-token" target="x-json">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="xa2b" value="非 JSON" style="endArrow=classic;html=1;fontSize=10;strokeColor=#b85450" edge="1" parent="1" source="x-json" target="x-400">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="xa3" value="OK" style="endArrow=classic;html=1;fontSize=10;strokeWidth=2" edge="1" parent="1" source="x-json" target="x-parse">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="xa3a" value="Unsupported" style="endArrow=classic;html=1;fontSize=10;strokeColor=#d6b656" edge="1" parent="1" source="x-parse" target="x-200-unsup">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="xa3b" value="Malformed" style="endArrow=classic;html=1;fontSize=10;strokeColor=#d6b656" edge="1" parent="1" source="x-parse" target="x-200-malformed">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="xa4" value="ChangeEvent OK" style="endArrow=classic;html=1;fontSize=10;strokeWidth=2" edge="1" parent="1" source="x-parse" target="x-map">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="xa4b" value="NotEnriched (MR)" style="endArrow=classic;html=1;fontSize=10;strokeColor=#d6b656" edge="1" parent="1" source="x-map" target="x-200-deferred">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="xa5" value="返回 list" style="endArrow=classic;html=1;fontSize=10;strokeWidth=2" edge="1" parent="1" source="x-map" target="x-empty">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="xa5b" value="空 list" style="endArrow=classic;html=1;fontSize=10;strokeColor=#d6b656" edge="1" parent="1" source="x-empty" target="x-200-norepo">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="xa6" value="有 ServiceChange" style="endArrow=classic;html=1;fontSize=10;strokeWidth=2" edge="1" parent="1" source="x-empty" target="x-submit">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="xa7" style="endArrow=classic;html=1;strokeWidth=2" edge="1" parent="1" source="x-submit" target="x-200-ok">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Legend -->
+        <mxCell id="legend6" value="响应码策略：&#10;&#10;● 200 accepted （绿色）  → 真接受任务&#10;● 200 ignored / deferred （黄色） → 业务无关，GitLab 不重试&#10;● 4xx （红色） → 客户端错误（配置/凭证）&#10;● 绝不返回 5xx → GitLab 会重试，引发雪崩" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#000000;align=left;verticalAlign=top;spacingLeft=10;spacingTop=10;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="40" y="80" width="500" height="160" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+
+  <diagram id="page-7" name="7. 目标系统拓扑（三种布局）">
+    <mxGraphModel dx="1422" dy="757" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1700" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title7" value="工具支持的三种代码布局" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=18;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="1620" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- Layout 1: Multi-repo -->
+        <mxCell id="l1-title" value="① 多 Repo（每服务一个 git）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;fontStyle=1;verticalAlign=top;align=left;spacingLeft=15" vertex="1" parent="1">
+          <mxGeometry x="40" y="80" width="540" height="400" as="geometry" />
+        </mxCell>
+        <mxCell id="l1-r1" value="📦 sts.git&#10;path_in_repo: ." style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="80" y="140" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="l1-r2" value="📦 authz.git&#10;path_in_repo: ." style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="230" y="140" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="l1-r3" value="📦 mdm.git&#10;path_in_repo: ." style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="380" y="140" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="l1-r4" value="📦 aam-parent.git&#10;type: library" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="80" y="260" width="140" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="l1-r5" value="📦 resource.git" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="250" y="260" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="l1-r6" value="📦 aggregates.git&#10;Go + Node" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#fce7f3;strokeColor=#ec4899;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="400" y="260" width="120" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="l1-note" value="特征：&#10;• 每个服务一个独立 git，独立 webhook&#10;• 一次 push 只影响一个服务&#10;• 工具用 (repo_url, &quot;.&quot;) 定位&#10;&#10;例：aigs/middleground/*（11 个独立 repo）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=11;align=left;spacingLeft=10" vertex="1" parent="1">
+          <mxGeometry x="80" y="370" width="440" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- Layout 2: Monorepo -->
+        <mxCell id="l2-title" value="② 纯 Monorepo（多服务共享一个 git）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=14;fontStyle=1;verticalAlign=top;align=left;spacingLeft=15" vertex="1" parent="1">
+          <mxGeometry x="600" y="80" width="540" height="400" as="geometry" />
+        </mxCell>
+        <mxCell id="l2-repo" value="📦 mono.git" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="640" y="140" width="460" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="l2-p1" value="📁 services/svc-a&#10;path_in_repo: services/svc-a" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="640" y="220" width="220" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="l2-p2" value="📁 services/svc-b&#10;path_in_repo: services/svc-b" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="880" y="220" width="220" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="l2-p3" value="📁 shared&#10;path_in_repo: shared&#10;type: library" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="640" y="290" width="220" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="l2-p4" value="📄 README.md（根文件）&#10;不归属任何服务 → 丢弃" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#999999;fontSize=11;fontStyle=2" vertex="1" parent="1">
+          <mxGeometry x="880" y="290" width="220" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="l2-note" value="特征：&#10;• 一个 git，多个服务在子目录&#10;• 一次 push 可能同时影响多个服务&#10;• 工具用 (mono.git, &quot;services/X&quot;) 定位&#10;• 共享库 (shared) 也是 manifest 里的一个 service_type=library" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=11;align=left;spacingLeft=10" vertex="1" parent="1">
+          <mxGeometry x="640" y="370" width="460" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- Layout 3: Hybrid -->
+        <mxCell id="l3-title" value="③ 混合（多 repo + monorepo 共存）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=14;fontStyle=1;verticalAlign=top;align=left;spacingLeft=15" vertex="1" parent="1">
+          <mxGeometry x="1160" y="80" width="500" height="400" as="geometry" />
+        </mxCell>
+        <mxCell id="l3-repo1" value="📦 mono.git" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12" vertex="1" parent="1">
+          <mxGeometry x="1200" y="140" width="420" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="l3-p1" value="services/svc-a" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10" vertex="1" parent="1">
+          <mxGeometry x="1200" y="200" width="200" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="l3-p2" value="services/svc-b" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=10" vertex="1" parent="1">
+          <mxGeometry x="1420" y="200" width="200" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="l3-repo2" value="📦 standalone-c.git" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1200" y="260" width="200" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="l3-repo3" value="📦 standalone-d.git" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1420" y="260" width="200" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="l3-note" value="特征：&#10;• 同一服务组里既有 monorepo 子目录服务&#10;  也有独立 repo 服务&#10;• 大型项目常见（部分服务被拆出去过）&#10;• 工具的数据模型一视同仁支持" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=11;align=left;spacingLeft=10" vertex="1" parent="1">
+          <mxGeometry x="1200" y="370" width="420" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- ──── Unified abstraction ──── -->
+        <mxCell id="abstract-title" value="统一抽象：所有布局用同一数据模型描述" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=16;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="40" y="520" width="1620" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="abstract-box" value="Service { name, repo_url, ref, path_in_repo, language, framework, service_type, internal_url }" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=13;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="200" y="580" width="1300" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="abs-tbl-h1" value="布局" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="200" y="680" width="200" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="abs-tbl-h2" value="repo_url" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="400" y="680" width="400" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="abs-tbl-h3" value="path_in_repo" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="800" y="680" width="300" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="abs-tbl-h4" value="一次 push 影响" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="1100" y="680" width="400" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="abs-tbl-r1-1" value="多 repo" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="200" y="730" width="200" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="abs-tbl-r1-2" value="每个服务独立 (repo-A.git / repo-B.git)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="400" y="730" width="400" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="abs-tbl-r1-3" value="&quot;.&quot;（全部）" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="800" y="730" width="300" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="abs-tbl-r1-4" value="1 个服务" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1100" y="730" width="400" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="abs-tbl-r2-1" value="Monorepo" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="200" y="780" width="200" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="abs-tbl-r2-2" value="多服务共享 (mono.git)" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="400" y="780" width="400" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="abs-tbl-r2-3" value="&quot;services/X&quot; / &quot;packages/Y&quot; 等子目录" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="800" y="780" width="300" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="abs-tbl-r2-4" value="可能 N 个服务（按改动文件路径决定）" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1100" y="780" width="400" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="abs-tbl-r3-1" value="混合" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="200" y="830" width="200" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="abs-tbl-r3-2" value="共存：部分共享，部分独立" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="400" y="830" width="400" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="abs-tbl-r3-3" value="&quot;.&quot; 和子目录混用" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="800" y="830" width="300" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="abs-tbl-r3-4" value="同 ① 和 ② 自然组合" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1100" y="830" width="400" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="abs-note" value="ADR-0001：所有布局都用 (repo_url, ref, path_in_repo) 三元组定位。&#10;mapper 模块对三种布局完全透明 —— 由 repo_url 是否重复 + path_in_repo 隐式区分。" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=12;align=left;spacingLeft=15" vertex="1" parent="1">
+          <mxGeometry x="200" y="910" width="1300" height="70" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="page-8" name="8. AI Engine 内部 (detector + verifier)">
+    <mxGraphModel dx="1800" dy="1400" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1800" pageHeight="1400" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- ───────── Title ───────── -->
+        <mxCell id="t" value="AI Engine 内部 — Detector + Verifier 两遍 LLM 调用 (v7+)" style="text;html=1;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=20;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="40" y="20" width="1720" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- ───────── Inputs lane (top) ───────── -->
+        <mxCell id="inp-lane" value="Inputs (per AIEngine.scan call)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=13;fontStyle=1;verticalAlign=top;align=left;spacingLeft=10;spacingTop=8" vertex="1" parent="1">
+          <mxGeometry x="40" y="80" width="1720" height="160" as="geometry" />
+        </mxCell>
+        <mxCell id="inp-scope" value="InterfaceScope&#10;handler + call-graph reachable code&#10;(CodeQL call-graph.ql)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="60" y="120" width="240" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="inp-svcctx" value="service_context (str)&#10;from build_ai_context()&#10;HARD CONSTRAINTS + raw md +&#10;interfaces + outbound calls" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="320" y="120" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="inp-category" value="HuntCategory (22 个之一)&#10;system_prompt_template w/ TECH_STACK_TOKEN&#10;CWE anchors + findings_to_report" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="620" y="120" width="280" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="inp-rules" value="rules_block&#10;master_rules + ASVS&#10;top-30 by category, 8000 chars" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="920" y="120" width="240" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="inp-skill" value="methodology_block&#10;DiskSkillLoader.select()&#10;5/N skills, 60K char cap" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#666666;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1180" y="120" width="240" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="inp-tech" value="tech_stack (str)&#10;from Service.language + framework&#10;&quot;Java Spring Boot&quot; / &quot;Python Fastapi&quot;..." style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="1440" y="120" width="300" height="100" as="geometry" />
+        </mxCell>
+
+        <!-- ───────── DETECTOR LANE (left) ───────── -->
+        <mxCell id="det-lane" value="① DETECTOR PASS (第一次 LLM)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=14;fontStyle=1;verticalAlign=top;align=left;spacingLeft=10;spacingTop=8" vertex="1" parent="1">
+          <mxGeometry x="40" y="260" width="820" height="780" as="geometry" />
+        </mxCell>
+
+        <mxCell id="det-plan" value="for each plan in (interfaces × categories):" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=12;fontStyle=2" vertex="1" parent="1">
+          <mxGeometry x="60" y="300" width="780" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="det-resume" value="🆕 #174 resume: filter_plans()&#10;fetch_done_ai_plans(service, sha, engine)&#10;skip 已完成 (interface_id, category, prompt_version)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="60" y="350" width="780" height="80" as="geometry" />
+        </mxCell>
+
+        <mxCell id="det-sys" value="system_prompt 拼装&#10;&#10;ROLE: &quot;You are auditor reviewing {tech_stack} code for {title}&quot;&#10; (replace TECH_STACK_TOKEN)&#10;CWE anchors&#10;cross-service NOTE&#10;findings_to_report&#10;what_not_to_report (含 OUTPUT JSON schema)&#10;+ methodology_block (per category cache 命中)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="60" y="450" width="380" height="200" as="geometry" />
+        </mxCell>
+        <mxCell id="det-user" value="user_prompt 拼装&#10;&#10;{service_context}&#10;  ↳ HARD CONSTRAINTS&#10;  ↳ raw md docs&#10;  ↳ interface inventory&#10;{rules_block}&#10;{file_path}&#10;{code} ← scope.code_bundle&#10;&#10;&quot;Audit per instructions. Bare JSON only.&quot;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="460" y="450" width="380" height="200" as="geometry" />
+        </mxCell>
+
+        <mxCell id="det-llm" value="ClaudeCliAIClient.complete(&#10;  system=system_prompt,&#10;  user=user_prompt,&#10;)&#10;→ subprocess `claude --bare --print --model ...`&#10;timeout=300s, concurrency=8" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="60" y="680" width="780" height="100" as="geometry" />
+        </mxCell>
+
+        <mxCell id="det-parse" value="parse_json_response(result.text)&#10;4-shape fence-tolerant parser:&#10; 1. bare JSON  2. ```json fence&#10; 3. opening fence no close  4. {/} extraction from prose" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="60" y="800" width="780" height="80" as="geometry" />
+        </mxCell>
+
+        <mxCell id="det-out" value="candidate findings: list[FindingInput]&#10;each {rule_id, severity, line_number, message, cwe_id}" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="60" y="900" width="780" height="60" as="geometry" />
+        </mxCell>
+
+        <mxCell id="det-note" value="检测者视角:看见 controller 的 @RequestBody / @PostMapping 等&#10;模式就报 — 不一定能跨层关联 service 层 mitigation" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=10;fontStyle=2" vertex="1" parent="1">
+          <mxGeometry x="60" y="980" width="780" height="50" as="geometry" />
+        </mxCell>
+
+        <!-- ───────── VERIFIER LANE (right) ───────── -->
+        <mxCell id="ver-lane" value="🆕 ② VERIFIER PASS (第二次 LLM,反驳为主) — #179" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=14;fontStyle=1;verticalAlign=top;align=left;spacingLeft=10;spacingTop=8" vertex="1" parent="1">
+          <mxGeometry x="900" y="260" width="860" height="780" as="geometry" />
+        </mxCell>
+
+        <mxCell id="ver-gate" value="if not settings.AI_ENGINE_VERIFY:&#10;    skip verifier, candidate findings → 直接入 ⑦&#10;else:" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d79b00;fontSize=12;fontStyle=2" vertex="1" parent="1">
+          <mxGeometry x="920" y="300" width="820" height="50" as="geometry" />
+        </mxCell>
+
+        <mxCell id="ver-loop" value="for each finding in candidates:" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d79b00;fontSize=12;fontStyle=2" vertex="1" parent="1">
+          <mxGeometry x="920" y="365" width="820" height="40" as="geometry" />
+        </mxCell>
+
+        <mxCell id="ver-sys" value="VERIFIER_SYSTEM_PROMPT&#10;&#10;&quot;You are an ADVERSARIAL security finding verifier.&#10; Try to REFUTE this finding. Default toward refutation&#10; when uncertain — FPs cost more than missed bugs.&quot;&#10;&#10;5 REFUTATION BUCKETS:&#10; 1. Server-side field overwrite  (entity.setIsDefault(0))&#10; 2. Framework-level guard  (Spring CSRF / @PreAuthorize)&#10; 3. Deployment-context exclusion (HARD CONSTRAINTS 排除)&#10; 4. Reachability gone (feature flag / dead code)&#10; 5. Theoretical without exploit chain&#10;&#10;OUTPUT: bare JSON {refuted, reason, confidence}" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d79b00;fontSize=10" vertex="1" parent="1">
+          <mxGeometry x="920" y="420" width="400" height="240" as="geometry" />
+        </mxCell>
+
+        <mxCell id="ver-user" value="VERIFIER_USER_TEMPLATE&#10;&#10;## Finding to verify&#10;Engine: {engine}&#10;Rule: {rule_id}  Severity: {severity}&#10;Location: {file_path}:{line_number}&#10;CWE: {cwe_id}&#10;Claim: {message}&#10;&#10;## Code scope&#10;{code} ← 同 detector 的 scope&#10;&#10;## Project deployment context&#10;{service_context} ← 同 detector 的 ctx&#10;&#10;&quot;Try to refute using rubric in system prompt.&quot;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d79b00;fontSize=10" vertex="1" parent="1">
+          <mxGeometry x="1340" y="420" width="400" height="240" as="geometry" />
+        </mxCell>
+
+        <mxCell id="ver-llm" value="ClaudeCliAIClient.complete(&#10;  system=VERIFIER_SYSTEM_PROMPT,&#10;  user=VERIFIER_USER_TEMPLATE.format(...),&#10;)&#10;system_prompt 跨所有 verify call 相同 → prompt cache 100% 命中&#10;code+ctx 也命中 (跟 detector 同份)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="920" y="680" width="820" height="100" as="geometry" />
+        </mxCell>
+
+        <mxCell id="ver-parse" value="VerificationResult.parse(text)&#10;parse_json_response 复用 fence-tolerant&#10;→ {refuted: bool, reason: str, confidence: 'high'|'medium'|'low'}&#10;error fallback: refuted=False, confidence=low (better keep)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d79b00;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="920" y="800" width="820" height="90" as="geometry" />
+        </mxCell>
+
+        <mxCell id="ver-decision" value="DECISION (engine.py::_scan_one)&#10;&#10;if refuted=True AND confidence in ('high','medium'):&#10;    DROP finding (不入库,只 log)&#10;else:&#10;    KEEP finding&#10;    f.raw_output['verifier'] = {refuted, reason, confidence}" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="920" y="910" width="820" height="120" as="geometry" />
+        </mxCell>
+
+        <!-- ───────── Output ───────── -->
+        <mxCell id="out-lane" value="③ OUTPUT" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=14;fontStyle=1;verticalAlign=top;align=left;spacingLeft=10;spacingTop=8" vertex="1" parent="1">
+          <mxGeometry x="40" y="1060" width="1720" height="280" as="geometry" />
+        </mxCell>
+
+        <mxCell id="out-survivors" value="survivors: list[FindingInput]&#10;(detector 找出来的 ∩ verifier 没反驳掉的)&#10;v7 实测: 96 candidate → 44 survivor (-54% FP)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=11;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="60" y="1100" width="500" height="100" as="geometry" />
+        </mxCell>
+
+        <mxCell id="out-checkpoint" value="🆕 checkpoint_plan() (single transaction)&#10;1. upsert_finding(...) for each survivor&#10;2. record_ai_plan_attempt(outcome='completed' or 'failed')&#10;3. session.commit()&#10;crash safety: 每 plan 完即落库,resume 时跳过" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11" vertex="1" parent="1">
+          <mxGeometry x="580" y="1100" width="560" height="100" as="geometry" />
+        </mxCell>
+
+        <mxCell id="out-pg" value="PostgreSQL&#10;findings (raw_output.verifier)&#10;ai_plan_runs (marker)" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=15;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="1160" y="1100" width="280" height="100" as="geometry" />
+        </mxCell>
+
+        <mxCell id="out-triage" value="🆕 #177 历史 FP 反流&#10;operator: `triage 504 --fp --reason ...`&#10;→ closed_reason='fp' + closed_note&#10;→ build_ai_context() 下次 scan 灌进 HARD CONSTRAINTS 顶部" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=10;fontStyle=2" vertex="1" parent="1">
+          <mxGeometry x="1460" y="1100" width="280" height="100" as="geometry" />
+        </mxCell>
+
+        <mxCell id="out-note" value="cost summary:&#10;detector LLM call: 1 per plan (468 for aam-parent)&#10;verifier LLM call: 1 per detector finding (实测 ~96, not per plan)&#10;时长 +33%, FP -54%, gateway token +20% (prompt cache 命中后)" style="text;html=1;strokeColor=none;fillColor=#f5f5f5;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=10;fontStyle=2" vertex="1" parent="1">
+          <mxGeometry x="60" y="1230" width="1680" height="80" as="geometry" />
+        </mxCell>
+
+        <!-- ───────── Edges ───────── -->
+        <!-- Inputs → Detector -->
+        <mxCell id="e-scope-det" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.2;entryY=0;strokeColor=#666666" edge="1" parent="1" source="inp-scope" target="det-plan"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-svcctx-det" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#d79b00;strokeWidth=2" edge="1" parent="1" source="inp-svcctx" target="det-user"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-cat-det" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#666666" edge="1" parent="1" source="inp-category" target="det-sys"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-rules-det" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.6;entryY=0;strokeColor=#666666" edge="1" parent="1" source="inp-rules" target="det-user"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-skill-det" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.7;entryY=0;strokeColor=#666666" edge="1" parent="1" source="inp-skill" target="det-sys"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-tech-det" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.3;entryY=0;strokeColor=#d79b00;strokeWidth=2" edge="1" parent="1" source="inp-tech" target="det-sys"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- Detector internal chain -->
+        <mxCell id="e-det-plan-resume" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#9673a6;strokeWidth=2" edge="1" parent="1" source="det-plan" target="det-resume"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-det-resume-sys" style="endArrow=classic;html=1;exitX=0.3;exitY=1;entryX=0.5;entryY=0;strokeColor=#9673a6;strokeWidth=2" edge="1" parent="1" source="det-resume" target="det-sys"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-det-resume-user" style="endArrow=classic;html=1;exitX=0.7;exitY=1;entryX=0.5;entryY=0;strokeColor=#9673a6;strokeWidth=2" edge="1" parent="1" source="det-resume" target="det-user"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-det-sys-llm" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.2;entryY=0;strokeColor=#9673a6;strokeWidth=2" edge="1" parent="1" source="det-sys" target="det-llm"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-det-user-llm" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.8;entryY=0;strokeColor=#9673a6;strokeWidth=2" edge="1" parent="1" source="det-user" target="det-llm"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-det-llm-parse" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#9673a6;strokeWidth=2" edge="1" parent="1" source="det-llm" target="det-parse"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-det-parse-out" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#9673a6;strokeWidth=2" edge="1" parent="1" source="det-parse" target="det-out"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- Detector → Verifier (the key handoff) -->
+        <mxCell id="e-det-ver" style="endArrow=classic;html=1;exitX=1;exitY=0.3;entryX=0;entryY=0.3;strokeColor=#d79b00;strokeWidth=3" edge="1" parent="1" source="det-out" target="ver-loop">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="lbl-handoff" value="🔑 detector findings&#10;= verifier inputs" style="text;html=1;strokeColor=none;fillColor=#fff2cc;align=center;verticalAlign=middle;whiteSpace=wrap;rounded=0;fontSize=10;fontStyle=1" vertex="1" parent="1">
+          <mxGeometry x="855" y="900" width="100" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- Verifier internal chain -->
+        <mxCell id="e-ver-gate-loop" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#d79b00;strokeWidth=2" edge="1" parent="1" source="ver-gate" target="ver-loop"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-ver-loop-sys" style="endArrow=classic;html=1;exitX=0.3;exitY=1;entryX=0.5;entryY=0;strokeColor=#d79b00;strokeWidth=2" edge="1" parent="1" source="ver-loop" target="ver-sys"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-ver-loop-user" style="endArrow=classic;html=1;exitX=0.7;exitY=1;entryX=0.5;entryY=0;strokeColor=#d79b00;strokeWidth=2" edge="1" parent="1" source="ver-loop" target="ver-user"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-ver-sys-llm" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.25;entryY=0;strokeColor=#d79b00;strokeWidth=2" edge="1" parent="1" source="ver-sys" target="ver-llm"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-ver-user-llm" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.75;entryY=0;strokeColor=#d79b00;strokeWidth=2" edge="1" parent="1" source="ver-user" target="ver-llm"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-ver-llm-parse" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#d79b00;strokeWidth=2" edge="1" parent="1" source="ver-llm" target="ver-parse"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-ver-parse-decision" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#d79b00;strokeWidth=2" edge="1" parent="1" source="ver-parse" target="ver-decision"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- Output flow -->
+        <mxCell id="e-det-out-survivor" style="endArrow=classic;html=1;exitX=0.1;exitY=1;entryX=0.1;entryY=0;strokeColor=#82b366;strokeWidth=2;dashed=1" edge="1" parent="1" source="det-out" target="out-survivors">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points"><mxPoint x="80" y="1050" /><mxPoint x="80" y="1080" /></Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="lbl-detbypass" value="verify OFF: 直接入 survivors" style="text;html=1;strokeColor=none;fillColor=none;align=center;whiteSpace=wrap;fontSize=9;fontStyle=2" vertex="1" parent="1">
+          <mxGeometry x="20" y="1040" width="200" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="e-ver-decision-survivor" style="endArrow=classic;html=1;exitX=0.5;exitY=1;entryX=0.5;entryY=0;strokeColor=#82b366;strokeWidth=2" edge="1" parent="1" source="ver-decision" target="out-survivors"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-survivor-checkpoint" style="endArrow=classic;html=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;strokeColor=#82b366;strokeWidth=2" edge="1" parent="1" source="out-survivors" target="out-checkpoint"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-checkpoint-pg" style="endArrow=classic;html=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;strokeColor=#82b366;strokeWidth=2" edge="1" parent="1" source="out-checkpoint" target="out-pg"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e-pg-triage" style="endArrow=classic;html=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;strokeColor=#d79b00;strokeWidth=1;dashed=1" edge="1" parent="1" source="out-pg" target="out-triage"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- Triage feedback loop back to inputs -->
+        <mxCell id="e-triage-feedback" style="endArrow=classic;html=1;exitX=0.5;exitY=0;entryX=0.5;entryY=1;strokeColor=#d79b00;strokeWidth=2;dashed=1" edge="1" parent="1" source="out-triage" target="inp-svcctx">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points"><mxPoint x="1600" y="240" /><mxPoint x="460" y="240" /></Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="lbl-triage-loop" value="🔄 历史 FP 反流 → 下次 scan&#10;HARD CONSTRAINTS &quot;Confirmed past FPs&quot;" style="text;html=1;strokeColor=none;fillColor=#fff2cc;align=center;whiteSpace=wrap;fontSize=10;fontStyle=2" vertex="1" parent="1">
+          <mxGeometry x="900" y="225" width="280" height="30" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

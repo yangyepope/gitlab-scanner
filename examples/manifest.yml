@@ -1,0 +1,94 @@
+# Example service group manifest for the aigs/middleground/* fleet.
+# Use as a starting point for your real config. Pass via:
+#   MANIFEST_PATH=examples/manifest.yml python3 main.py
+
+groups:
+  - name: aigs-middleground
+    services:
+      - name: aam-parent
+        repo_url: http://code.paraview.cn/aigs/middleground/aam-parent.git
+        ref: main
+        path_in_repo: .
+        language: java
+        framework: maven
+        service_type: library
+
+      - name: sts
+        repo_url: http://code.paraview.cn/aigs/middleground/sts.git
+        ref: main
+        path_in_repo: .
+        language: java
+        framework: spring-boot
+        internal_url: http://sts-svc
+
+      - name: authz
+        repo_url: http://code.paraview.cn/aigs/middleground/authz.git
+        ref: main
+        path_in_repo: .
+        language: java
+        framework: spring-boot
+        internal_url: http://authz-svc
+
+      - name: mdm
+        repo_url: http://code.paraview.cn/aigs/middleground/mdm.git
+        ref: main
+        path_in_repo: .
+        language: java
+        framework: spring-boot
+        internal_url: http://mdm-svc
+
+      - name: resource
+        repo_url: http://code.paraview.cn/aigs/middleground/resource.git
+        ref: main
+        path_in_repo: .
+        language: java
+        framework: spring-boot
+        internal_url: http://resource-svc
+
+      - name: parafga
+        repo_url: http://code.paraview.cn/aigs/middleground/parafga.git
+        ref: main
+        path_in_repo: .
+        language: java
+        framework: spring-boot
+        internal_url: http://parafga-svc
+
+      - name: config
+        repo_url: http://code.paraview.cn/aigs/middleground/config.git
+        ref: main
+        path_in_repo: .
+        language: java
+        framework: spring-boot
+        internal_url: http://config-svc
+
+      - name: tag
+        repo_url: http://code.paraview.cn/aigs/middleground/tag.git
+        ref: main
+        path_in_repo: .
+        language: java
+        framework: spring-boot
+        internal_url: http://tag-svc
+
+      - name: tap
+        repo_url: http://code.paraview.cn/aigs/middleground/tap.git
+        ref: main
+        path_in_repo: .
+        language: java
+        framework: spring-boot
+        internal_url: http://tap-svc
+
+      - name: audit-investigation
+        repo_url: http://code.paraview.cn/aigs/middleground/audit-investigation.git
+        ref: main
+        path_in_repo: .
+        language: java
+        framework: spring-boot
+        internal_url: http://audit-investigation-svc
+
+      - name: aggregates
+        repo_url: http://code.paraview.cn/aigs/middleground/aggregates.git
+        ref: main
+        path_in_repo: .
+        language: [go, javascript]
+        framework: gin
+        internal_url: http://aggregates-svc
