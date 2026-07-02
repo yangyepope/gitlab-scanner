@@ -33,3 +33,4 @@
 ## 修改记录
 
 - 2026-07-02(FEAT-006 / A1):新建原语模块与本文档。
+- 2026-07-02(A2):新增 `services/stages.py:EngineStage` 适配器(ScanEngine→Stage,findings 累积到 ctx,状态映射;timeout/engine_error→非致命 error)。加性,RealScanner 未接线。
