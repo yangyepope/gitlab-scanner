@@ -36,6 +36,8 @@ aam-parent 625 条 finding → 600 组、**high=0、cross_type=0**。三个叠�
 
 ### P1 — 复核裁决未暴露给控制台(FEAT-004 收尾件)
 
+> **已修复 [FEAT-007](FEAT-007-findings-expose-verdict.md)**:`GET /admin/findings` 与 `/findings/{id}` 新增 `current_verdict`。
+
 中低置信 FP 的"降权展示"依赖下游能看到裁决,但 `GET /admin/findings` 的 `FindingItem` **不含当前 post_process verdict** → omniapi 无法降权/标记。修法:列表/详情接口附 `current_verdict {verdict, confidence, layer}`(一次 join,代价小)。
 
 ### P2 — CodeQL JVM heap 无配置

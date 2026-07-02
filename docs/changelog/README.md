@@ -11,6 +11,7 @@
 - [FEAT-004 AI 复核 pass 过滤工具误报](FEAT-004-ai-finding-review.md) — post-process 复核 SAST finding:调用链可达性 + 反驳提示词出 post_process 裁决,高置信 FP 自动关闭(ai_false_positive),全局关 + admin /scan 可 per-scan 触发
 - [FEAT-005 finding-review-stats 观测端点](FEAT-005-finding-review-stats.md) — 聚合 post_process 裁决(FP 率/自动关闭/按引擎),供控制台长期观测、校准 autoclose 阈值
 - [FEAT-006 Pipeline 原语(路线图 A1)](FEAT-006-pipeline-primitives.md) — Stage Protocol + ScanContext + Pipeline 顺序/并行 driver,纯新增未接线,组件化基石
+- [FEAT-007 findings 接口暴露复核裁决](FEAT-007-findings-expose-verdict.md) — `/admin/findings`(列表+详情)新增 current_verdict,让中低置信 FP 降权在控制台落地
 
 ## FIX — Bug 修复
 

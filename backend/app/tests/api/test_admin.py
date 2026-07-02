@@ -510,3 +510,30 @@ async def test_finding_review_stats(app_with_data, client: TestClient) -> None:
     assert b["fp_rate"] == 0.5
     assert b["by_engine"]["semgrep"] == {"reviewed": 1, "fp": 1, "closed": 1}
     assert b["by_engine"]["codeql"]["reviewed"] == 1
+
+
+async def test_findings_expose_current_verdict(app_with_data, client: TestClient) -> None:
+    """P1 (DISC-003): list + detail must carry the current post_process
+    verdict so the console can downweight medium/low-confidence FPs."""
+    factory = app_with_data.state.session_factory
+    now = datetime.now()
+    async with factory() as s:
+        s.add(FindingVerdictRow(
+            finding_id=1, verdict="false_positive", confidence="medium",
+            layer="post_process", reasoning="service-layer cleanup",
+            is_current=True, created_at=now,
+        ))
+        await s.commit()
+
+    # List: finding 1 has the verdict; finding 2 has none.
+    body = client.get("/api/admin/findings", headers=HEADERS).json()
+    by_id = {it["id"]: it for it in body["items"]}
+    assert by_id[1]["current_verdict"] == {
+        "verdict": "false_positive", "confidence": "medium",
+        "layer": "post_process", "reasoning": "service-layer cleanup",
+    }
+    assert by_id[2]["current_verdict"] is None
+
+    # Detail carries it too.
+    detail = client.get("/api/admin/findings/1", headers=HEADERS).json()
+    assert detail["current_verdict"]["confidence"] == "medium"

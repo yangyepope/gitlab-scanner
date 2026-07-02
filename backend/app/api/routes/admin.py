@@ -54,6 +54,19 @@ router = APIRouter(prefix="/admin", dependencies=[Depends(require_admin_token)])
 # ── Pydantic response models ─────────────────────────────────────────
 
 
+class VerdictInfo(BaseModel):
+    """Current AI/human verdict on a finding (FindingVerdictRow, is_current).
+
+    Lets the console downweight or badge findings the review pass judged —
+    notably medium/low-confidence false positives, which stay `open` but
+    should rank below un-refuted findings (FEAT-004 confidence tiering).
+    """
+    verdict: str          # true_positive | false_positive | needs_review
+    confidence: str       # high | medium | low
+    layer: str            # scan | post_process | human
+    reasoning: str | None = None
+
+
 class FindingItem(BaseModel):
     id: int
     service_name: str
@@ -76,6 +89,7 @@ class FindingItem(BaseModel):
     last_seen_sha: str | None
     finding_group_id: int | None
     interface_id: int | None
+    current_verdict: VerdictInfo | None = None
 
 
 class FindingDetail(FindingItem):
@@ -164,7 +178,9 @@ class StatsResponse(BaseModel):
 # ── helpers ──────────────────────────────────────────────────────────
 
 
-def _row_to_item(row: FindingRow) -> FindingItem:
+def _row_to_item(
+    row: FindingRow, verdict: VerdictInfo | None = None,
+) -> FindingItem:
     return FindingItem(
         id=row.id,
         service_name=row.service_name,
@@ -187,7 +203,29 @@ def _row_to_item(row: FindingRow) -> FindingItem:
         last_seen_sha=row.last_seen_sha,
         finding_group_id=row.finding_group_id,
         interface_id=row.interface_id,
+        current_verdict=verdict,
     )
+
+
+async def _current_verdicts(
+    session, finding_ids: list[int],
+) -> dict[int, VerdictInfo]:
+    """Batch-load the current verdict for each finding id (one query)."""
+    if not finding_ids:
+        return {}
+    rows = (await session.scalars(
+        select(FindingVerdictRow).where(
+            FindingVerdictRow.finding_id.in_(finding_ids),
+            FindingVerdictRow.is_current.is_(True),
+        )
+    )).all()
+    return {
+        v.finding_id: VerdictInfo(
+            verdict=v.verdict, confidence=v.confidence,
+            layer=v.layer, reasoning=v.reasoning,
+        )
+        for v in rows
+    }
 
 
 # ── Findings ─────────────────────────────────────────────────────────
@@ -244,12 +282,13 @@ async def list_findings(
 
         total = (await session.execute(count_stmt)).scalar_one()
         rows = (await session.scalars(stmt)).all()
+        verdicts = await _current_verdicts(session, [r.id for r in rows])
 
     return FindingsListResponse(
         total=total,
         limit=limit,
         offset=offset,
-        items=[_row_to_item(r) for r in rows],
+        items=[_row_to_item(r, verdicts.get(r.id)) for r in rows],
     )
 
 
@@ -264,9 +303,10 @@ async def get_finding(
         row = (await session.scalars(
             select(FindingRow).where(FindingRow.id == finding_id)
         )).first()
-    if row is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "finding not found")
-    item = _row_to_item(row)
+        if row is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "finding not found")
+        verdicts = await _current_verdicts(session, [row.id])
+    item = _row_to_item(row, verdicts.get(row.id))
     raw = row.raw_output if isinstance(row.raw_output, (dict, list)) else None
     verifier = None
     if isinstance(raw, dict):

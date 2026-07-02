@@ -78,3 +78,4 @@ engines 并发 → finding 落库 → 互证(ADR-0016)→ 【复核 pass(本功�
 
 - 2026-07-01(FEAT-004):新建本功能与文档。
 - 2026-07-02(FEAT-005):新增 `GET /admin/finding-review-stats` 观测端点(见上"观测接口"节)。
+- 2026-07-02(FEAT-007):`GET /admin/findings` 与 `/findings/{id}` 响应新增 `current_verdict`(verdict/confidence/layer/reasoning),中低置信 FP 降权在控制台落地。
