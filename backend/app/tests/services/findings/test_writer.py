@@ -386,3 +386,39 @@ async def test_verdict_cascade_deletes_with_finding(session: AsyncSession) -> No
     # For Phase 1 we just verify findings is empty; verdicts assertion
     # is loose because of the SQLite caveat.
     assert verdicts == verdicts  # placeholder: behavior is DB-dependent
+
+
+# ── normalize_cwe (FIX-002) ──────────────────────────────────────────
+
+
+def test_normalize_cwe_strips_zero_padding() -> None:
+    from app.services.findings.writer import normalize_cwe
+    assert normalize_cwe("CWE-022") == "CWE-22"
+    assert normalize_cwe("CWE-089") == "CWE-89"
+    assert normalize_cwe("CWE-22") == "CWE-22"        # already canonical
+    assert normalize_cwe("cwe-79") == "CWE-79"        # case
+    assert normalize_cwe("89") == "CWE-89"            # bare number
+    assert normalize_cwe(" CWE-200 ") == "CWE-200"    # whitespace
+    assert normalize_cwe(None) is None
+    assert normalize_cwe("") is None
+    assert normalize_cwe("NVD-CWE-noinfo") == "NVD-CWE-noinfo"  # non-conforming kept
+
+
+async def test_upsert_normalizes_cwe_on_insert_and_update(session) -> None:
+    # Insert with padded form → stored canonical.
+    outcome = await upsert_finding(
+        session, finding=_f(cwe_id="CWE-022"), sha="s1",
+    )
+    await session.commit()
+    row = (await session.scalars(
+        select(FindingRow).where(FindingRow.id == outcome.finding_id)
+    )).one()
+    assert row.cwe_id == "CWE-22"
+
+    # Re-scan (same dedup key) with a differently-padded form → repaired too.
+    await upsert_finding(session, finding=_f(cwe_id="cwe-0022"), sha="s2")
+    await session.commit()
+    row = (await session.scalars(
+        select(FindingRow).where(FindingRow.id == outcome.finding_id)
+    )).one()
+    assert row.cwe_id == "CWE-22"

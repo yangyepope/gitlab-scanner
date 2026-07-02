@@ -14,6 +14,8 @@ FEAT-002~006 + FIX-001 落地后,用户要求整体审视优化与增强空间�
 
 ### P0 — 互证机制在真实数据上近乎失效(证据确凿)
 
+> **2026-07-02 更新**:格式缺陷已由 [FIX-002](FIX-002-cwe-normalize-spotbugs-path.md) 修复(CWE 归一化 + spotbugs 路径)。但 SQL 预演证实:即便归一化,aam-parent 当前数据**仍是 0 对共址跨引擎发现**——`cross_type=0` 主要是**真实状态**(与复核判 26/27 误报互为印证),FIX-002 属预防性修复。原分析中"补 CWE 映射"一项**降级不做**:dependency_check/trivy 的 CVE 落在 jar/pom 路径,与代码类 finding 本就不可能同文件,补了也配不上。
+
 aam-parent 625 条 finding → 600 组、**high=0、cross_type=0**。三个叠加根因:
 
 1. **CWE 格式跨引擎不一致**:codeql 写 `CWE-022`(补零)、trivy 写 `CWE-22` —— 同一 CWE 因字符串比较永不相等。修法:`FindingInput` 归一化 cwe_id(去补零,统一 `CWE-<int>`),属唯一入口正面修复。
@@ -21,6 +23,10 @@ aam-parent 625 条 finding → 600 组、**high=0、cross_type=0**。三个叠�
 3. 修复 1+2 后仍需实测:file+line±5 对 AI(方法级行号)vs 工具(表达式级行号)是否过严,必要时按 (file, method) 粒度做第二档松匹配。
 
 **影响**:互证置信度是 ADR-0016 的核心价值、也是复核 pass 的辅助信号,当前全部落空。建议列为下一个 FIX。
+
+### P1 — Alembic 未接管生产库(FIX-002 排查时新发现,2026-07-02)
+
+镜像里**没有 `alembic.ini`**(Dockerfile 未 COPY),生产 PG **没有 `alembic_version` 表**——schema 由 `create_all` 建立,迁移从未在生产执行过。后果:任何 schema/数据迁移都只能手工 SQL,漂移风险随迭代累积。正面修法(单独 FIX):Dockerfile COPY `alembic.ini`;对既有库先 `alembic stamp` 基线再 `upgrade`;容器启动流程加迁移步骤。**注意不能盲目 `upgrade head`**——非 alembic 管理的库会建表冲突。
 
 ### P1 — GitLab token 缺失(运维阻塞项,需用户提供)
 

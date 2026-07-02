@@ -230,3 +230,56 @@ async def test_severity_level_fallback_when_no_security_severity(tmp_path: Path)
     result = await engine.scan(tmp_path, service_name="demo")
     [f] = result.findings
     assert f.severity == "MEDIUM"
+
+
+# ── _resolve_package_paths (FIX-002) ─────────────────────────────────
+
+
+def _fi(file_path: str):
+    from app.services.findings import FindingInput
+    return FindingInput(
+        service_name="svc", engine="spotbugs", rule_id="SPEL_INJECTION",
+        severity="HIGH", file_path=file_path, line_number=10, message="m",
+    )
+
+
+def test_resolve_package_path_to_repo_relative(tmp_path) -> None:
+    from app.services.engines.spotbugs import _resolve_package_paths
+
+    src = tmp_path / "common-message/src/main/java/com/paraview/aam/message"
+    src.mkdir(parents=True)
+    (src / "ListenerProcessor.java").write_text("class X {}")
+
+    out = _resolve_package_paths(
+        [_fi("com/paraview/aam/message/ListenerProcessor.java")], tmp_path,
+    )
+    assert out[0].file_path == (
+        "common-message/src/main/java/com/paraview/aam/message/ListenerProcessor.java"
+    )
+
+
+def test_resolve_keeps_ambiguous_and_missing(tmp_path) -> None:
+    from app.services.engines.spotbugs import _resolve_package_paths
+
+    # Same package path exists in two modules → ambiguous → keep as-is.
+    for module in ("mod-a", "mod-b"):
+        d = tmp_path / module / "src/main/java/com/x"
+        d.mkdir(parents=True)
+        (d / "Dup.java").write_text("class D {}")
+
+    ambiguous = _fi("com/x/Dup.java")
+    missing = _fi("com/x/NoSuch.java")
+    out = _resolve_package_paths([ambiguous, missing], tmp_path)
+    assert out[0].file_path == "com/x/Dup.java"
+    assert out[1].file_path == "com/x/NoSuch.java"
+
+
+def test_resolve_already_repo_relative_unchanged(tmp_path) -> None:
+    from app.services.engines.spotbugs import _resolve_package_paths
+
+    d = tmp_path / "mod/src/main/java/com/x"
+    d.mkdir(parents=True)
+    (d / "A.java").write_text("class A {}")
+    rel = "mod/src/main/java/com/x/A.java"
+    out = _resolve_package_paths([_fi(rel)], tmp_path)
+    assert out[0].file_path == rel

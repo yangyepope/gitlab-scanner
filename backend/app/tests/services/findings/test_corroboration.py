@@ -273,3 +273,23 @@ async def test_other_services_not_affected(session) -> None:
     assert len(groups_a) == 1
     # Service B's finding wasn't touched (it's not in A's join scope).
     assert len(groups_b) == 0
+
+
+async def test_padded_and_unpadded_cwe_join_after_normalization(session) -> None:
+    """FIX-002 regression: codeql `CWE-022` + ai `CWE-22` on the same
+    file/line must land in one cross_type group once writes go through
+    upsert_finding's normalization."""
+    from app.services.findings import FindingInput, corroborate, upsert_finding
+
+    for engine, cwe in (("codeql", "CWE-022"), ("ai_sonnet", "CWE-22")):
+        await upsert_finding(session, finding=FindingInput(
+            service_name="svc", engine=engine, rule_id=f"{engine}.r",
+            severity="HIGH", file_path="src/A.java", line_number=10,
+            message="x", cwe_id=cwe,
+        ), sha="s")
+    await session.commit()
+
+    report = await corroborate(session, service_name="svc")
+    await session.commit()
+    assert report.cross_type_groups == 1
+    assert report.high_confidence_groups == 1

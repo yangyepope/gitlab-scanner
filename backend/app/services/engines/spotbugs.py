@@ -135,6 +135,7 @@ class SpotBugsEngine:
                 sarif_payload, service_name=service_name,
                 code_root=code_root, engine_name=ENGINE_NAME,
             )
+            findings = _resolve_package_paths(findings, code_root)
             logger.info(
                 "spotbugs scan done: service=%s findings=%d",
                 service_name, len(findings),
@@ -166,3 +167,51 @@ class SpotBugsEngine:
         # into SARIF; without it, paths come out as bare class names.
         argv.append(str(classes_dir))
         return argv
+
+
+def _resolve_package_paths(
+    findings: list[FindingInput], code_root: Path,
+) -> list[FindingInput]:
+    """Rewrite SpotBugs' package-style paths to repo-relative ones — FIX-002.
+
+    SpotBugs analyzes bytecode, so its SARIF paths are package-relative
+    (`com/paraview/aam/X.java`), not repo-relative
+    (`common-message/src/main/java/com/paraview/aam/X.java`). Every
+    downstream consumer keys on repo-relative paths — L2 interface
+    attribution, corroboration signatures, and the review pass's
+    reachability index — so unresolved paths silently fail to match ANY
+    of them.
+
+    Resolution: index `*.java` under code_root once, then suffix-match
+    each finding's path. Exactly one candidate → rewrite; zero or
+    ambiguous (same package in two modules) → keep the original, which
+    stays visibly package-style rather than guessing wrong.
+    """
+    if not findings:
+        return findings
+
+    by_name: dict[str, list[str]] = {}
+    try:
+        for p in code_root.rglob("*.java"):
+            rel = p.relative_to(code_root).as_posix()
+            by_name.setdefault(p.name, []).append(rel)
+    except OSError as exc:
+        logger.warning("spotbugs: source index failed (%s) — paths kept as-is", exc)
+        return findings
+
+    for f in findings:
+        if not f.file_path:
+            continue
+        pkg_path = f.file_path.lstrip("/")
+        candidates = [
+            rel for rel in by_name.get(Path(pkg_path).name, [])
+            if rel.endswith("/" + pkg_path) or rel == pkg_path
+        ]
+        if len(candidates) == 1:
+            f.file_path = candidates[0]
+        elif len(candidates) > 1:
+            logger.info(
+                "spotbugs: ambiguous source path %s (%d candidates) — kept as-is",
+                pkg_path, len(candidates),
+            )
+    return findings

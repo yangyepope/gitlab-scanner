@@ -11,6 +11,7 @@ All functions run inside the caller's session; no implicit commits.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
@@ -49,6 +50,27 @@ class FindingInput:
     # knowable; for tools (Semgrep/CodeQL/Trivy) this stays None and L2
     # attribution fills in.
     interface_id: int | None = None
+
+
+def normalize_cwe(cwe_id: str | None) -> str | None:
+    """Canonicalize a CWE id to `CWE-<int>` (no zero padding).
+
+    Engines disagree on formatting — CodeQL SARIF tags yield `CWE-022`
+    while Trivy/AI emit `CWE-22` — and the ADR-0016 corroboration
+    signature compares these as strings, so the same CWE never joined
+    across engines (FIX-002). Single normalization point: every write
+    goes through `upsert_finding`, which calls this.
+
+    Tolerates `cwe-89`, `CWE-089`, bare `89`; anything non-conforming is
+    returned stripped-as-is (better to keep odd data visible than drop it).
+    """
+    if not cwe_id:
+        return None
+    text = cwe_id.strip()
+    m = re.fullmatch(r"(?i)(?:CWE-)?0*(\d+)", text)
+    if not m:
+        return text or None
+    return f"CWE-{int(m.group(1))}"
 
 
 def compute_dedup_key(f: FindingInput) -> str:
@@ -101,6 +123,7 @@ async def upsert_finding(
     if now is None:
         now = datetime.now()
 
+    cwe = normalize_cwe(finding.cwe_id)
     key = compute_dedup_key(finding)
     existing = (await session.scalars(
         select(FindingRow).where(FindingRow.dedup_key == key)
@@ -116,7 +139,7 @@ async def upsert_finding(
             file_path=finding.file_path,
             line_number=finding.line_number,
             message=finding.message,
-            cwe_id=finding.cwe_id,
+            cwe_id=cwe,
             cve_id=finding.cve_id,
             raw_output=finding.raw_output,
             first_seen_at=now,
@@ -134,7 +157,7 @@ async def upsert_finding(
     existing.last_seen_sha = sha
     existing.severity = finding.severity
     existing.message = finding.message
-    existing.cwe_id = finding.cwe_id
+    existing.cwe_id = cwe
     existing.cve_id = finding.cve_id
     existing.raw_output = finding.raw_output
     await session.flush()

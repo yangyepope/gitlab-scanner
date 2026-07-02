@@ -146,8 +146,9 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 如果文件名可能重复(如 `CONTEXT.md`),使用更具体的名称(如 `CONTEXT-glossary.md`、`CONTEXT-api.md`)。
 
 `docs/` 下的约定子目录:
-- `docs/features/` — 功能设计文档,每个功能一份,长期维护
-- `docs/changelog/` — 变更日志,需求讨论、功能开发、Bug 修复、运维操作
+- `docs/features/` — 功能设计文档,每个功能一份,长期维护(母版 `docs/features/_TEMPLATE.md`)
+- `docs/changelog/` — 变更日志,需求讨论、功能开发、Bug 修复、运维操作(母版 `docs/changelog/_TEMPLATE.md`)
+- `docs/bugs/` — Bug 防复发知识库,一类 bug 一份「根因 + tripwire + 关联规则」(母版 `docs/bugs/_TEMPLATE.md`)
 - `docs/adr/` — 架构决策记录,重大决策(如代码生成框架选型)在此沉淀
 - `docs/ops/` — 操作手册(启停、排错、灾备)
 - `docs/architecture/` — 整体架构说明
@@ -214,6 +215,8 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 ### 文档模板
 
+**母版:[docs/changelog/_TEMPLATE.md](docs/changelog/_TEMPLATE.md)。新建变更日志复制母版改写。** 结构:
+
 ```markdown
 # {标题}
 
@@ -223,18 +226,10 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 - **类型:** 新功能 / Bug修复 / 运维操作 / 调研讨论 / 重构优化
 - **关联 PR / Issue:** (可选)
 
-## 需求背景
-{为什么要做这个,问题是什么}
-
-## 讨论过程
-{讨论了哪些方案,为什么选择当前方案}
-
-## 技术实现
-{修改了哪些文件,核心逻辑是什么}
-
-## 验证方式
-{怎么验证改动是正确的;Python 项目至少包含 pytest 的具体命令或手动复现步骤}
+## 需求背景 / ## 讨论过程 / ## 技术实现 / ## 验证方式
 ```
+
+按类型取舍小节(纯讨论 DISC- 可只留《需求背景》《讨论过程》)。
 
 ### 索引更新
 每次新增文档后,同步更新 `docs/changelog/README.md` 的文档索引(一行一条:编号 + 标题链接 + 一句话摘要)。
@@ -261,11 +256,19 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 - 规则格式:`**N. 规则名**` + 一句话说明 + 具体场景 / 反例(可选)
 - 写入位置:对应类型的规则区域,新类型问题新建区域。
 
+### 3. 建 Bug 防复发档案(`docs/bugs/`)
+复制母版 [docs/bugs/_TEMPLATE.md](docs/bugs/_TEMPLATE.md) 建 `BUG-{编号}-{描述}.md`,沉淀「根因(架构级)+ 复发防线 + 关联规则」:
+- 与 `docs/changelog/FIX-` 分工:FIX 记录**一次修复的过程**,BUG 沉淀**一类问题的防线**——不复述,互相链接。
+- **必须有至少一条可执行的复发防线(tripwire)**:回归测试 / grep 断言 / 入口不变量,让"再犯"被机器自动抓到,不靠人记得。
+- 若新 bug 与已有 BUG 同根因 → 不新建,在旧档案《复发记录》追加,并说明防线为何没拦住。
+- 同步更新 `docs/bugs/README.md` 索引。
+
 ### 强制检查
 **每次 bug 修复完成后,在回复用户"修复完成"之前,必须先确认已完成:**
 1. 根因分析 + 规则沉淀写入 CLAUDE.md(如果属于通用规则)
 2. `docs/changelog/` 变更日志(FIX-)
 3. `docs/features/` 对应功能文档已更新
+4. `docs/bugs/` 防复发档案已建/追加(含至少一条 tripwire),并更新其 README 索引
 
 跳过任一步直接回复,即违反本规则。**用户不应需要提醒这件事。**
 
@@ -357,6 +360,7 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 2. 引擎隔离:子进程调用必须带 **timeout**(用对应 `*_TIMEOUT_SECONDS`),失败 / 超时 / 输出异常时返回 `skipped`/`error` 结果而非抛穿整个扫描。
 3. 加 `*_OPTIONAL` 开关,二进制缺失时优雅降级。重型构建产物(CodeQL DB、Java `target/classes`)在引擎间共享,**同一服务不重复构建**。
 4. 引擎输出统一收敛为 `FindingRow`,跨引擎同一问题靠互证机制提升置信度(ADR-0016),不要各引擎各写一套结果格式。
+5. **身份字段必须在唯一写入口归一化**(FIX-002 沉淀):参与 dedup / 互证 / 归因匹配的字段(`cwe_id`、`file_path`)由 `upsert_finding` 统一归一化(如 `normalize_cwe`),引擎适配层必须产出**仓库相对路径**(SpotBugs 等字节码引擎的包路径要先解析);禁止各引擎带着自家格式直写 DB——字符串比较的匹配机制会静默失效。
 
 ## LLM 调用
 
