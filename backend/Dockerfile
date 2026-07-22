@@ -31,7 +31,7 @@ RUN bash /tmp/install-tools.sh && rm /tmp/install-tools.sh
 # ────────────────────────────────────────────────────────────────────
 # Stage 2 — runtime: Python + JDK + the downloaded scanners
 # ────────────────────────────────────────────────────────────────────
-FROM python:3.13-slim AS runtime
+FROM python:3.14-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
