@@ -196,23 +196,27 @@ async def test_cve_and_secret_engines_not_reviewed(sessions) -> None:
 # ── failure isolation ────────────────────────────────────────────────
 
 
-async def test_ai_error_leaves_finding_untouched(sessions) -> None:
+async def test_ai_error_marks_needs_review_not_silent(sessions) -> None:
+    # An inconclusive review (LLM error) must NOT be a silent skip: it writes
+    # a `needs_review` marker (distinguishable from never-reviewed) and leaves
+    # the finding OPEN so it's re-judged next scan.
     fid = await _insert_finding(sessions)
     report = await _reviewer(sessions, _StubClient(failed=True)).review(
         service_name=SERVICE, code_root=Path("/nonexistent"), review_override=True,
     )
     assert report.reviewed == 1 and report.skipped_error == 1
-    assert await _current_verdict(sessions, fid) is None      # no verdict
-    assert (await _finding(sessions, fid)).status == "open"   # untouched
+    assert (await _current_verdict(sessions, fid)).verdict == "needs_review"
+    assert (await _finding(sessions, fid)).status == "open"   # never auto-closed
 
 
-async def test_unparseable_output_leaves_finding_untouched(sessions) -> None:
+async def test_unparseable_output_marks_needs_review(sessions) -> None:
     fid = await _insert_finding(sessions)
     report = await _reviewer(sessions, _StubClient("not json")).review(
         service_name=SERVICE, code_root=Path("/nonexistent"), review_override=True,
     )
     assert report.skipped_error == 1
-    assert await _current_verdict(sessions, fid) is None
+    assert (await _current_verdict(sessions, fid)).verdict == "needs_review"
+    assert (await _finding(sessions, fid)).status == "open"
 
 
 # ── enable / override ────────────────────────────────────────────────
@@ -229,15 +233,15 @@ async def test_disabled_override_is_noop(sessions) -> None:
     assert await _current_verdict(sessions, fid) is None
 
 
-async def test_override_none_falls_back_to_global_default_off(sessions) -> None:
-    # Global AI_FINDING_REVIEW_ENABLED defaults to False, so override=None
-    # → no-op (no verdict written).
+async def test_override_none_falls_back_to_global_default_on(sessions) -> None:
+    # Global AI_FINDING_REVIEW_ENABLED now defaults to True (FEAT: review on),
+    # so override=None → review RUNS and writes a verdict.
     fid = await _insert_finding(sessions)
     report = await _reviewer(sessions, _StubClient(_FP_HIGH)).review(
         service_name=SERVICE, code_root=Path("/nonexistent"), review_override=None,
     )
-    assert report.enabled is False
-    assert await _current_verdict(sessions, fid) is None
+    assert report.enabled is True
+    assert (await _current_verdict(sessions, fid)).verdict == "false_positive"
 
 
 # ── reachability signal ──────────────────────────────────────────────

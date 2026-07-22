@@ -192,19 +192,39 @@ class RulesRegistry:
         language: str | None = None,
         max_rules: int = 30,
     ) -> list[RuleRecord]:
-        """Return rules relevant to an AI HuntCategory.
+        """Return rules relevant to an AI HuntCategory (by name).
 
-        Lookup proceeds across owasp_refs / cwes / asvs_chapters per
-        `CATEGORY_TO_QUERIES`, deduplicates, and optionally filters by
-        `language` (a rule with `languages=()` is treated as language-
-        agnostic and always included).
-
-        `max_rules` caps the prompt-token cost.
+        Looks up the owasp_refs / cwes / asvs_chapters for `category_name`
+        in `CATEGORY_TO_QUERIES`, then delegates to `find_relevant`. Kept
+        for back-compat with code-defined categories that don't carry their
+        own mapping; DB-backed categories call `find_relevant` directly.
         """
         spec = CATEGORY_TO_QUERIES.get(category_name)
         if spec is None:
             return []
+        return self.find_relevant(
+            owasp=spec.get("owasp", []),
+            cwes=spec.get("cwes", []),
+            asvs_chapters=spec.get("asvs_chapters", []),
+            language=language,
+            max_rules=max_rules,
+        )
 
+    def find_relevant(
+        self,
+        *,
+        owasp: Iterable[str] = (),
+        cwes: Iterable[str] = (),
+        asvs_chapters: Iterable[str] = (),
+        language: str | None = None,
+        max_rules: int = 30,
+    ) -> list[RuleRecord]:
+        """Return rules matching the given owasp/cwe/asvs refs, deduped.
+
+        The explicit-refs form used by DB-backed HuntCategory (whose mapping
+        is editable). A rule with `languages=()` is language-agnostic and
+        always included; `max_rules` caps prompt-token cost.
+        """
         collected: list[RuleRecord] = []
         seen: set[tuple[str, str]] = set()
 
@@ -218,11 +238,11 @@ class RulesRegistry:
                 seen.add(key)
                 collected.append(r)
 
-        for owasp in spec.get("owasp", []):
-            add(self.find_by_owasp(owasp))
-        for cwe in spec.get("cwes", []):
+        for owasp_ref in owasp:
+            add(self.find_by_owasp(owasp_ref))
+        for cwe in cwes:
             add(self.find_by_cwe(cwe))
-        for chapter in spec.get("asvs_chapters", []):
+        for chapter in asvs_chapters:
             add(self.find_by_asvs(chapter))
 
         return collected[:max_rules]

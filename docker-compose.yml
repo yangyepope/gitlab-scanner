@@ -24,6 +24,21 @@ services:
       # "Non-resolvable parent POM". JavaBuildRunner runs `mvn install`
       # (not `compile`) so each scan deposits its artifacts here.
       - maven-cache:/home/scanner/.m2
+      # Shared work volume for containerized DAST engines (FEAT-036). ZAP/…
+      # run as sibling containers and write reports here; the scanner reads
+      # them (siblings can't bind-mount each other's FS, so a named volume
+      # is the exchange). Mounted into the DAST container at its workdir.
+      - dast-work:/var/cache/dast
+      # docker.sock — lets the scanner launch sibling DAST containers.
+      # SECURITY: this is root-equivalent on the host. Only enable when you
+      # run containerized DAST (ZAP/sqlmap); nuclei needs none of this.
+      # Active DAST is off by default (DAST_ENABLED=false) regardless.
+      - /var/run/docker.sock:/var/run/docker.sock
+    # The non-root `scanner` user needs the host docker group's GID to use
+    # the mounted socket. Set DOCKER_GID in .env to
+    # `getent group docker | cut -d: -f3` on the host (default 999).
+    group_add:
+      - "${DOCKER_GID:-999}"
     environment:
       MANIFEST_PATH: /etc/scanner/manifest.yml
       CACHE_DIR: /var/cache/gitlab-scanner
@@ -31,6 +46,11 @@ services:
       HOST: 0.0.0.0
       PORT: "8000"
       DATABASE_URL: postgresql+asyncpg://scanner:scanner@db:5432/scanner
+      # DAST sibling containers join this network so they can reach an
+      # internal target by service name. Matches the compose default network.
+      DAST_DOCKER_NETWORK: gitlab-scanner_default
+      DAST_WORK_VOLUME: gitlab-scanner_dast-work
+      DAST_WORK_DIR: /var/cache/dast
     depends_on:
       db:
         condition: service_healthy
@@ -103,3 +123,10 @@ volumes:
   scanner-db:
   dc-data:
   maven-cache:
+  # Explicit `name:` so the real volume is literally `gitlab-scanner_dast-work`
+  # regardless of COMPOSE_PROJECT_NAME (checkout dir / `-p` / multi-env). The
+  # scanner passes this exact name to `docker run -v` for sibling DAST
+  # containers; without a fixed name a project-name mismatch would make docker
+  # auto-create an empty, disconnected volume and silently lose every report.
+  dast-work:
+    name: gitlab-scanner_dast-work

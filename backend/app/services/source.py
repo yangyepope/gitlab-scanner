@@ -480,7 +480,7 @@ class SourceProvider:
 
     @staticmethod
     def _repo_hash(repo_url: str) -> str:
-        return hashlib.sha1(repo_url.encode("utf-8")).hexdigest()
+        return repo_cache_hash(repo_url)
 
     def _sha_dir(self, repo_url: str, sha: str) -> Path:
         return self.cache_dir / "repos" / self._repo_hash(repo_url) / sha
@@ -495,3 +495,78 @@ class SourceProvider:
                 lock = asyncio.Lock()
                 self._locks[key] = lock
             return lock
+
+
+# ── Source-cache introspection / management (FEAT-012) ────────────────
+# The admin API surfaces the pulled-code cache per service so operators can
+# see which SHAs are cached and evict a stale one to force a fresh pull.
+# Cache layout mirrors SourceProvider: <CACHE_DIR>/repos/<sha1(repo_url)>/<sha>/.
+
+
+def repo_cache_hash(repo_url: str) -> str:
+    """sha1(repo_url) — the per-repo cache bucket name. Single source of truth
+    for the cache path keying (SourceProvider._repo_hash delegates here)."""
+    return hashlib.sha1(repo_url.encode("utf-8")).hexdigest()
+
+
+def _dir_size_bytes(path: Path) -> int:
+    total = 0
+    for root, _dirs, files in os.walk(path):
+        for f in files:
+            try:
+                total += os.path.getsize(os.path.join(root, f))
+            except OSError:
+                pass
+    return total
+
+
+def cached_shas(
+    repo_url: str, *, cache_dir: str | Path | None = None, with_size: bool = True,
+) -> list[dict]:
+    """List cached SHAs for a repo. Each entry: sha, ready (has .ready
+    sentinel), pulled_at (epoch seconds, dir mtime), size_bytes (0 when
+    with_size=False). Empty list if the repo has no cache bucket yet.
+
+    Synchronous filesystem walk — callers on the event loop should wrap in
+    asyncio.to_thread."""
+    base = Path(cache_dir or settings.CACHE_DIR) / "repos" / repo_cache_hash(repo_url)
+    if not base.is_dir():
+        return []
+    out: list[dict] = []
+    for entry in base.iterdir():
+        if not entry.is_dir() or entry.name.endswith(".tmp"):
+            continue
+        try:
+            mtime = entry.stat().st_mtime
+        except OSError:
+            mtime = 0.0
+        out.append({
+            "sha": entry.name,
+            "ready": (entry / READY_SENTINEL).exists(),
+            "pulled_at": mtime,
+            "size_bytes": _dir_size_bytes(entry) if with_size else 0,
+        })
+    out.sort(key=lambda e: e["pulled_at"], reverse=True)
+    return out
+
+
+def evict_cached_sha(
+    repo_url: str, sha: str, *, cache_dir: str | Path | None = None,
+) -> bool:
+    """Delete one cached (repo_url, sha) checkout + any .tmp residue. Returns
+    True if a cache dir was removed. Synchronous — wrap in asyncio.to_thread."""
+    bucket = Path(cache_dir or settings.CACHE_DIR) / "repos" / repo_cache_hash(repo_url)
+    sha_dir = bucket / sha
+    removed = False
+    if sha_dir.is_dir():
+        shutil.rmtree(sha_dir, ignore_errors=True)
+        removed = True
+    # sweep matching tmp residue (<sha>.tmp / <sha>.tar.gz.tmp)
+    for suffix in (".tmp", ".tar.gz.tmp"):
+        residue = bucket / f"{sha}{suffix}"
+        if residue.exists():
+            if residue.is_dir():
+                shutil.rmtree(residue, ignore_errors=True)
+            else:
+                residue.unlink(missing_ok=True)
+    return removed

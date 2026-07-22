@@ -76,6 +76,8 @@ _OK_EXIT_CODES = (0,)
 class TrufflehogEngine:
     """Run `trufflehog` against a local code root and produce FindingInput rows."""
 
+    engine_name = ENGINE_NAME   # unified identity (findings.engine == scan_engine_runs)
+
     def __init__(
         self,
         *,

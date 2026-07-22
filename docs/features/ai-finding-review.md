@@ -79,3 +79,4 @@ engines 并发 → finding 落库 → 互证(ADR-0016)→ 【复核 pass(本功�
 - 2026-07-01(FEAT-004):新建本功能与文档。
 - 2026-07-02(FEAT-005):新增 `GET /admin/finding-review-stats` 观测端点(见上"观测接口"节)。
 - 2026-07-02(FEAT-007):`GET /admin/findings` 与 `/findings/{id}` 响应新增 `current_verdict`(verdict/confidence/layer/reasoning),中低置信 FP 降权在控制台落地。
+- 2026-07-06(FIX-008):复核 LLM 失败/无法解析时不再静默跳过——改写 `needs_review` 标记(可区分、finding 仍 open、下次扫描重判),消除静默漏判(见 [BUG-003](../bugs/BUG-003-resume-skip-silent-coverage-gap.md));`AI_FINDING_REVIEW_ENABLED` **默认改为 True**(每次扫描对 semgrep/spotbugs/codeql 跑 FP 复核)。

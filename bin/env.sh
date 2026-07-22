@@ -24,16 +24,20 @@ esac
 # Absolute paths are belt-and-suspenders against PATH munging.
 export TRIVY_BINARY="${SCANNER_TOOLS_DIR}/bin/trivy"
 export TRUFFLEHOG_BINARY="${SCANNER_TOOLS_DIR}/bin/trufflehog"
+export GITLEAKS_BINARY="${SCANNER_TOOLS_DIR}/bin/gitleaks"
+export NUCLEI_BINARY="${SCANNER_TOOLS_DIR}/bin/nuclei"
+export RETIRE_BINARY="${SCANNER_TOOLS_DIR}/bin/retire"
 export CODEQL_BINARY="${SCANNER_TOOLS_DIR}/bin/codeql"
 export SPOTBUGS_BINARY="${SCANNER_TOOLS_DIR}/bin/spotbugs"
 export SPOTBUGS_FINDSECBUGS_JAR="${SCANNER_TOOLS_DIR}/lib/findsecbugs-plugin.jar"
 export DEPENDENCY_CHECK_BINARY="${SCANNER_TOOLS_DIR}/bin/dependency-check"
 export MEMORY_GRAPH_BINARY="${SCANNER_TOOLS_DIR}/bin/codebase-memory-mcp"
 
-# Semgrep is installed via pip into the project's venv; honor whatever
-# PATH resolution finds. Only override if a custom path is needed.
+# Semgrep + Bandit are installed via pip into the project's venv; honor
+# whatever PATH resolution finds. Only override if a custom path is needed.
 : "${SEMGREP_BINARY:=semgrep}"
-export SEMGREP_BINARY
+: "${BANDIT_BINARY:=bandit}"
+export SEMGREP_BINARY BANDIT_BINARY
 
 # Java build tooling. JDK / mvn / gradle ship via apt/brew rather than
 # install-tools.sh; the scanner only needs the binary name on PATH.
@@ -55,6 +59,9 @@ if [ "${SCANNER_ENV_QUIET:-0}" != "1" ]; then
     echo "scanner-tools env loaded from ${SCANNER_TOOLS_DIR}"
     _scanner_warn_missing "trivy" "${TRIVY_BINARY}"
     _scanner_warn_missing "trufflehog" "${TRUFFLEHOG_BINARY}"
+    _scanner_warn_missing "gitleaks" "${GITLEAKS_BINARY}"
+    _scanner_warn_missing "nuclei" "${NUCLEI_BINARY}"
+    _scanner_warn_missing "retire" "${RETIRE_BINARY}"
     _scanner_warn_missing "codeql" "${CODEQL_BINARY}"
     _scanner_warn_missing "spotbugs" "${SPOTBUGS_BINARY}"
     _scanner_warn_missing "findsecbugs jar" "${SPOTBUGS_FINDSECBUGS_JAR}"

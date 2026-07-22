@@ -39,6 +39,7 @@ from app.core.config import settings
 from app.db.models import FindingRow, ServiceInterfaceRow
 from app.services.knowledge.context import build_ai_context
 
+from ..engines._base import accumulate_usage
 from ..engines.ai.client import AIClient, build_ai_client
 from ..engines.ai.scope import (
     CallGraphProvider,
@@ -70,6 +71,10 @@ class ReviewReport:
     closed: int = 0
     skipped_error: int = 0
     enabled: bool = True
+    # LLM cost observability (FEAT-009) — token usage across all review calls.
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    model: str | None = None
 
 
 class FindingReviewer:
@@ -121,12 +126,13 @@ class FindingReviewer:
         service_name: str,
         code_root: Path,
         review_override: bool | None = None,
+        project: str = "default",
     ) -> ReviewReport:
         """Review this service's open tool-engine SAST findings.
 
         `review_override`: per-scan flag from ServiceChange. None → fall
         back to the global `AI_FINDING_REVIEW_ENABLED`. When disabled, this
-        is a no-op (returns immediately).
+        is a no-op (returns immediately). `project` scopes all queries.
         """
         enabled = (
             review_override
@@ -139,16 +145,20 @@ class FindingReviewer:
         # Gather context + the findings to review in one read session.
         async with self._sessions() as session:
             service_context = await build_ai_context(
-                session, service_name=service_name, sha=None,
+                session, service_name=service_name, sha=None, project=project,
             )
             interfaces = (await session.scalars(
                 select(ServiceInterfaceRow)
-                .where(ServiceInterfaceRow.service_name == service_name)
+                .where(
+                    ServiceInterfaceRow.service_name == service_name,
+                    ServiceInterfaceRow.project == project,
+                )
                 .order_by(ServiceInterfaceRow.id)
             )).all()
             findings = (await session.scalars(
                 select(FindingRow).where(
                     FindingRow.service_name == service_name,
+                    FindingRow.project == project,
                     FindingRow.status == "open",
                     FindingRow.engine.in_(self._engines),
                 )
@@ -165,15 +175,23 @@ class FindingReviewer:
 
         sem = asyncio.Semaphore(self._concurrency)
 
+        # Per-review LLM token accumulator (FEAT-009). Mutated from concurrent
+        # judge tasks — safe under single-threaded asyncio.
+        usage_acc = {"input": 0, "output": 0, "model": None}
+
         async def judge(f: FindingRow):
             async with sem:
                 return f, await self._review_one(
-                    f, code_root, reach_index, service_context,
+                    f, code_root, reach_index, service_context, usage_acc,
                 )
 
         judged = await asyncio.gather(*(judge(f) for f in findings))
 
-        return await self._persist(judged)
+        report = await self._persist(judged)
+        report.input_tokens = usage_acc["input"] or None
+        report.output_tokens = usage_acc["output"] or None
+        report.model = usage_acc["model"]
+        return report
 
     # ── internals ────────────────────────────────────────────────────
 
@@ -184,6 +202,24 @@ class FindingReviewer:
                 report.reviewed += 1
                 if verdict is None:
                     report.skipped_error += 1
+                    # Don't leave a SILENT gap: an inconclusive review (LLM
+                    # error / unparseable) writes a `needs_review` marker
+                    # (is_current) instead of nothing. This makes it
+                    # distinguishable from never-reviewed, keeps the finding
+                    # OPEN (never auto-closed on a failed review), and — since
+                    # the finding stays open — it is re-selected and RE-JUDGED
+                    # on the next review pass (transient failures self-heal).
+                    await add_verdict(
+                        session,
+                        finding_id=f.id,
+                        verdict="needs_review",
+                        confidence="low",
+                        layer="post_process",
+                        reasoning="review inconclusive (LLM error/unparseable); "
+                                  "will retry on next scan",
+                        model=self._model,
+                        prompt_version=PROMPT_VERSION,
+                    )
                     continue
                 kind, confidence, reasoning = verdict
                 await add_verdict(
@@ -251,6 +287,7 @@ class FindingReviewer:
         code_root: Path,
         reach_index: dict[str, list[ReachableMethod]],
         service_context: str,
+        usage_acc: dict | None = None,
     ) -> tuple[str, str, str] | None:
         """Judge one finding. Returns (verdict, confidence, reasoning) or
         None when the LLM failed / produced unparseable output (→ leave the
@@ -269,6 +306,10 @@ class FindingReviewer:
             code=code,
             service_context=self._context_with_hint(service_context, reachable),
         )
+        if usage_acc is not None:
+            accumulate_usage(
+                usage_acc, result.input_tokens, result.output_tokens, result.model,
+            )
         # verify_finding never raises (except CancelledError, which
         # propagates). On error/unparseable it returns raw=None → skip.
         if result.raw is None:

@@ -70,6 +70,8 @@ _SEVERITY_NORMALIZE = {
 class TrivyEngine:
     """Wraps `trivy fs` CLI. Produces findings across CVE / IaC / secrets."""
 
+    engine_name = ENGINE_NAME   # unified identity (findings.engine == scan_engine_runs)
+
     def __init__(
         self,
         *,
@@ -78,7 +80,7 @@ class TrivyEngine:
         timeout_seconds: int | None = None,
         optional: bool | None = None,
         runner: SubprocessRunner | None = None,
-        binary: str = "trivy",
+        binary: str | None = None,
     ) -> None:
         self._scanners = scanners if scanners is not None else list(settings.TRIVY_SCANNERS)
         self._severity = severity if severity is not None else list(settings.TRIVY_SEVERITY)
@@ -88,7 +90,7 @@ class TrivyEngine:
         )
         self._optional = optional if optional is not None else settings.TRIVY_OPTIONAL
         self._runner = runner or default_runner
-        self._binary = binary
+        self._binary = binary or settings.TRIVY_BINARY
 
     @staticmethod
     def _looks_rate_limited(result: ScanResult) -> bool:

@@ -35,9 +35,14 @@ from app.db.models import (
     ServiceFeignInterfaceRow,
     ServiceFeignMethodRow,
     ServiceInterfaceRow,
+    ServiceOutboundCallRow,
 )
 
-from .base import ExtractedFeignInterface, ExtractedInterface
+from .base import (
+    ExtractedFeignInterface,
+    ExtractedInterface,
+    ExtractedOutboundCall,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -64,14 +69,17 @@ async def upsert_interfaces(
     service_name: str,
     sha: str | None,
     interfaces: list[ExtractedInterface],
+    project: str = "default",
 ) -> InterfaceWriteReport:
     """Upsert a fresh batch of interfaces for one service.
 
     Each `ExtractedInterface` maps to one row in `service_interfaces`,
-    keyed by (service_name, http_method, path). Existing rows are
+    keyed by (project, service_name, http_method, path). Existing rows are
     updated in place — preserving the AI-enriched fields
     (business_summary, sensitivity, op_type, risk_level). Endpoints
     not seen in this batch are deleted (assumed removed from source).
+    Stale-delete is scoped to `project` so it never touches another
+    project's same-named service (FEAT-025).
     """
     report = InterfaceWriteReport(service_name=service_name, sha=sha)
     now = datetime.now()
@@ -82,6 +90,7 @@ async def upsert_interfaces(
 
         stmt = select(ServiceInterfaceRow).where(
             and_(
+                ServiceInterfaceRow.project == project,
                 ServiceInterfaceRow.service_name == service_name,
                 ServiceInterfaceRow.http_method == iface.http_method,
                 ServiceInterfaceRow.path == iface.path,
@@ -92,6 +101,7 @@ async def upsert_interfaces(
         if existing is None:
             row = ServiceInterfaceRow(
                 service_name=service_name,
+                project=project,
                 http_method=iface.http_method,
                 path=iface.path,
                 handler=handler,
@@ -121,21 +131,87 @@ async def upsert_interfaces(
         kept_ids.append(existing.id)
         report.updated += 1
 
-    # Delete rows for this service that weren't seen in this batch.
+    # Delete rows for this (project, service) that weren't seen in this batch.
     if kept_ids:
         del_stmt = delete(ServiceInterfaceRow).where(
             and_(
+                ServiceInterfaceRow.project == project,
                 ServiceInterfaceRow.service_name == service_name,
                 ServiceInterfaceRow.id.notin_(kept_ids),
             )
         )
     else:
-        # No interfaces this round — delete everything for the service.
+        # No interfaces this round — delete everything for this project's service.
         del_stmt = delete(ServiceInterfaceRow).where(
-            ServiceInterfaceRow.service_name == service_name
+            and_(
+                ServiceInterfaceRow.project == project,
+                ServiceInterfaceRow.service_name == service_name,
+            )
         )
     result = await session.execute(del_stmt)
     report.deleted_stale = result.rowcount or 0
+
+    await session.flush()
+    return report
+
+
+# ── Outbound calls (client-side call sites) ──────────────────────────
+
+
+@dataclass
+class OutboundWriteReport:
+    service_name: str
+    sha: str | None
+    written: int = 0
+    deleted_stale: int = 0
+
+
+async def upsert_outbound_calls(
+    session: AsyncSession,
+    *,
+    service_name: str,
+    sha: str | None,
+    calls: list[ExtractedOutboundCall],
+    project: str = "default",
+) -> OutboundWriteReport:
+    """Replace this service's outbound call sites with a fresh batch.
+
+    Outbound calls carry no AI-enriched fields, so identity is the call
+    site itself — replace-all per (project, service_name) is both simplest
+    and correct (re-extraction reflects the current source exactly). The
+    derived cross_service_links reference these rows by id; ON DELETE CASCADE
+    drops stale links when a call site disappears. Scoped to `project` so it
+    never touches another project's same-named service (FEAT-025).
+    """
+    report = OutboundWriteReport(service_name=service_name, sha=sha)
+    now = datetime.now()
+
+    del_stmt = delete(ServiceOutboundCallRow).where(
+        and_(
+            ServiceOutboundCallRow.project == project,
+            ServiceOutboundCallRow.service_name == service_name,
+        )
+    )
+    result = await session.execute(del_stmt)
+    report.deleted_stale = result.rowcount or 0
+
+    for call in calls:
+        session.add(ServiceOutboundCallRow(
+            service_name=service_name,
+            project=project,
+            file_path=call.file_path,
+            line_number=call.line_number,
+            caller_method=call.caller_method,
+            raw_url=call.raw_url,
+            target_host=call.target_host,
+            target_path=call.target_path,
+            http_method=call.http_method,
+            resolution=call.resolution,
+            confidence=call.confidence,
+            extracted_at=now,
+            source_sha=sha,
+        ))
+        report.written += 1
 
     await session.flush()
     return report
@@ -167,11 +243,12 @@ async def upsert_feign_interfaces(
     service_name: str,
     sha: str | None,
     feign_interfaces: list[ExtractedFeignInterface],
+    project: str = "default",
 ) -> FeignWriteReport:
     """Upsert a fresh batch of @FeignClient interfaces + their methods.
 
-    Interface rows are keyed by (service_name, interface_fqn). Methods
-    are replace-all per interface (no enriched fields to preserve).
+    Interface rows are keyed by (project, service_name, interface_fqn).
+    Methods are replace-all per interface. Stale-delete scoped to project.
     """
     report = FeignWriteReport(service_name=service_name, sha=sha)
     now = datetime.now()
@@ -180,6 +257,7 @@ async def upsert_feign_interfaces(
     for ext in feign_interfaces:
         stmt = select(ServiceFeignInterfaceRow).where(
             and_(
+                ServiceFeignInterfaceRow.project == project,
                 ServiceFeignInterfaceRow.service_name == service_name,
                 ServiceFeignInterfaceRow.interface_fqn == ext.interface_fqn,
             )
@@ -189,6 +267,7 @@ async def upsert_feign_interfaces(
         if existing is None:
             row = ServiceFeignInterfaceRow(
                 service_name=service_name,
+                project=project,
                 interface_fqn=ext.interface_fqn,
                 target_service=ext.target_service,
                 base_url=ext.base_url,
@@ -240,7 +319,8 @@ async def upsert_feign_interfaces(
     # SQLite (used by tests) doesn't enforce FK CASCADE by default — keeps
     # behavior identical across SQLite and Postgres.
     stale_ids_stmt = select(ServiceFeignInterfaceRow.id).where(
-        ServiceFeignInterfaceRow.service_name == service_name
+        ServiceFeignInterfaceRow.project == project,
+        ServiceFeignInterfaceRow.service_name == service_name,
     )
     if kept_iface_ids:
         stale_ids_stmt = stale_ids_stmt.where(

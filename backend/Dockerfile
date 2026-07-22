@@ -4,8 +4,12 @@
 #   - Python 3.13 + project deps (incl. Semgrep)
 #   - JDK 17 + Maven (for compiling Java projects we scan)
 #   - All OSS tools downloaded by bin/install-tools.sh:
-#       Trivy, Trufflehog, CodeQL, SpotBugs, Find-Sec-Bugs,
-#       codebase-memory-mcp (AI call-graph source)
+#       Trivy, Trufflehog, Gitleaks, Nuclei (DAST), CodeQL, SpotBugs,
+#       Find-Sec-Bugs, codebase-memory-mcp (AI call-graph source)
+#   - Node tools installed in the runtime stage: Claude Code CLI, retire.js
+#   - Docker CLI (client only) — launches sibling DAST containers (ZAP) via
+#     the mounted docker.sock (FEAT-036)
+#   - Bandit ships via pip (in pyproject deps)
 #
 # Two stage build — keeps the runtime image lean by extracting only
 # the artifacts we need from the toolchain layer.
@@ -59,10 +63,27 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # ANTHROPIC_AUTH_TOKEN + ANTHROPIC_BASE_URL env vars that docker-compose
 # passes through from the host. See [[anthropic-gateway]] memory for
 # why we use the CLI path instead of direct Messages API.
+# retire.js is also installed here (npm package, needs Node) — the
+# toolchain stage that runs install-tools.sh has no npm, so RetireEngine's
+# binary is provisioned in the runtime stage instead.
 RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/* \
-    && npm install -g @anthropic-ai/claude-code
+    && npm install -g @anthropic-ai/claude-code retire
+
+# Docker CLI (client only, no daemon) — lets the scanner launch sibling
+# DAST containers (ZAP/sqlmap) via the mounted docker.sock (FEAT-036).
+# Only the CLI is installed; the host's docker daemon does the work. nuclei
+# needs none of this (in-image binary); this is for containerized engines.
+RUN install -m 0755 -d /etc/apt/keyrings \
+    && curl -fsSL https://download.docker.com/linux/debian/gpg \
+        -o /etc/apt/keyrings/docker.asc \
+    && chmod a+r /etc/apt/keyrings/docker.asc \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian $(. /etc/os-release && echo \"$VERSION_CODENAME\") stable" \
+        > /etc/apt/sources.list.d/docker.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends docker-ce-cli \
+    && rm -rf /var/lib/apt/lists/*
 
 # Bring in pre-downloaded OSS tools from the toolchain stage.
 COPY --from=toolchain ${SCANNER_TOOLS_DIR} ${SCANNER_TOOLS_DIR}
@@ -80,6 +101,9 @@ RUN chmod -R a+rX ${SCANNER_TOOLS_DIR}
 ENV PATH="${SCANNER_TOOLS_DIR}/bin:${PATH}" \
     TRIVY_BINARY=${SCANNER_TOOLS_DIR}/bin/trivy \
     TRUFFLEHOG_BINARY=${SCANNER_TOOLS_DIR}/bin/trufflehog \
+    GITLEAKS_BINARY=${SCANNER_TOOLS_DIR}/bin/gitleaks \
+    NUCLEI_BINARY=${SCANNER_TOOLS_DIR}/bin/nuclei \
+    RETIRE_BINARY=retire \
     CODEQL_BINARY=${SCANNER_TOOLS_DIR}/bin/codeql \
     SPOTBUGS_BINARY=${SCANNER_TOOLS_DIR}/bin/spotbugs \
     SPOTBUGS_FINDSECBUGS_JAR=${SCANNER_TOOLS_DIR}/lib/findsecbugs-plugin.jar \
@@ -126,6 +150,9 @@ RUN useradd --create-home --shell /bin/bash scanner \
     && chown -R scanner:scanner /var/cache/gitlab-scanner \
     && mkdir -p /var/cache/dependency-check \
     && chown -R scanner:scanner /var/cache/dependency-check \
+    && mkdir -p /var/cache/dast \
+    && chown -R scanner:scanner /var/cache/dast \
+    && chmod 0777 /var/cache/dast \
     && mkdir -p /home/scanner/.m2/repository \
     && chown -R scanner:scanner /home/scanner/.m2
 USER scanner

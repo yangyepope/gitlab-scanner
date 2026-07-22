@@ -157,6 +157,87 @@ async def test_scan_empty_findings_returns_ok(
     assert result.findings == []
 
 
+async def test_checkpoint_persists_verdict_attribution_and_run_id(
+    tmp_path: Path, session_factory, monkeypatch,
+) -> None:
+    """FIX-011 tripwire — the per-plan checkpoint must persist the finding
+    row, its scan verdict, interface attribution AND scan_run_id atomically.
+
+    Regression guard for BUG-003's recurrence: these used to be written only
+    later by RealScanner._run_engine, so a run that died (or a resume that
+    skipped a 'completed' plan) between the checkpoint and that step left the
+    finding permanently without a verdict / attribution / run_id.
+    """
+    from sqlalchemy import select
+
+    from app.db.models import (
+        FindingInterfaceLinkRow,
+        FindingRow,
+        FindingVerdictRow,
+        ScanRunRow,
+    )
+
+    _populate_service(session_factory, tmp_path)
+    async with session_factory() as session:
+        iface = await _insert_interface(session)
+        run = ScanRunRow(
+            service_name="demo", sha="sha-1", started_at=datetime.now(),
+        )
+        session.add(run)
+        await session.commit()
+        iface_id = iface.id
+        run_id = run.id
+
+    # A findings-JSON response doubles as a non-refuting verifier response
+    # (no "refuted" key → refuted=False), so the finding survives with a
+    # scan_verdict attached — exactly the state the checkpoint must persist.
+    client = _StubClient(response_text=json.dumps({
+        "findings": [{
+            "rule_id": "ai/authz_bypass/no_ownership_check",
+            "severity": "HIGH",
+            "line_number": 7,
+            "message": "no ownership check",
+            "cwe_id": "CWE-639",
+        }]
+    }))
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "AI_ENGINE_VERIFY", True)  # verify → scan_verdict set
+    engine = AIEngine(
+        client=client, session_factory=session_factory,
+        categories=[OWASP_API01_BOLA],
+    )
+
+    result = await engine.scan(
+        tmp_path, service_name="demo", sha="sha-1", run_id=run_id,
+    )
+    # Engine self-persisted → RealScanner must skip its own re-persist.
+    assert result.persisted is True
+
+    async with session_factory() as session:
+        f = (await session.scalars(select(FindingRow))).one()
+        assert f.last_seen_scan_run_id == run_id
+        assert f.interface_id == iface_id
+
+        verdicts = (await session.scalars(
+            select(FindingVerdictRow).where(
+                FindingVerdictRow.finding_id == f.id,
+            )
+        )).all()
+        current = [v for v in verdicts if v.is_current]
+        assert len(current) == 1
+        assert current[0].layer == "scan"
+        assert current[0].verdict == "true_positive"
+
+        links = (await session.scalars(
+            select(FindingInterfaceLinkRow).where(
+                FindingInterfaceLinkRow.finding_id == f.id,
+            )
+        )).all()
+        assert len(links) == 1
+        assert links[0].interface_id == iface_id
+        assert links[0].via == "direct_handler"
+
+
 async def test_scan_no_controller_files_returns_ok_zero(
     tmp_path: Path, session_factory,
 ) -> None:
@@ -167,6 +248,89 @@ async def test_scan_no_controller_files_returns_ok_zero(
     assert result.status == "ok"
     assert result.findings == []
     assert client.calls == []   # no calls made
+
+
+async def test_selective_verify_by_severity(
+    tmp_path: Path, session_factory, monkeypatch,
+) -> None:
+    """FEAT-023: with verify on but AI_ENGINE_VERIFY_SEVERITIES='CRITICAL',
+    only CRITICAL findings get a scan_verdict; lower severities are kept
+    without the refutation pass."""
+    from app.core.config import settings
+
+    _populate_service(session_factory, tmp_path)
+    async with session_factory() as session:
+        await _insert_interface(session)
+        await session.commit()
+
+    client = _StubClient(response_text=json.dumps({
+        "findings": [
+            {"rule_id": "ai/x/crit", "severity": "CRITICAL", "line_number": 7,
+             "message": "crit", "cwe_id": "CWE-89"},
+            {"rule_id": "ai/x/med", "severity": "MEDIUM", "line_number": 8,
+             "message": "med", "cwe_id": "CWE-79"},
+        ]
+    }))
+    monkeypatch.setattr(settings, "AI_ENGINE_VERIFY_SEVERITIES", "CRITICAL")
+    monkeypatch.setattr(settings, "AI_ENGINE_VERIFY", True)
+    engine = AIEngine(
+        client=client, session_factory=session_factory,
+        categories=[OWASP_API01_BOLA],
+    )
+
+    result = await engine.scan(tmp_path, service_name="demo")
+    by_sev = {f.severity: f for f in result.findings}
+    assert set(by_sev) == {"CRITICAL", "MEDIUM"}          # both kept
+    assert by_sev["CRITICAL"].scan_verdict is not None    # verified
+    assert by_sev["MEDIUM"].scan_verdict is None          # skipped by policy
+
+
+async def test_per_project_config_override_wins(
+    tmp_path: Path, session_factory, monkeypatch,
+) -> None:
+    """FEAT-027 M3: a project_config row overrides the global verify setting
+    for that project only. Global verify ON, but project 'pB' overrode it OFF
+    → its findings get no scan_verdict; a project with no override stays ON."""
+    from datetime import datetime
+
+    from app.core.config import settings
+    from app.db.models import ProjectConfigRow
+
+    _populate_service(session_factory, tmp_path)
+    async with session_factory() as session:
+        await _insert_interface(session, project="pB")
+        await _insert_interface(session, project="pA")
+        session.add(ProjectConfigRow(
+            project="pB", key="AI_ENGINE_VERIFY", value=False,
+            updated_at=datetime.now(),
+        ))
+        await session.commit()
+
+    def _mk_client():
+        return _StubClient(response_text=json.dumps({
+            "findings": [{
+                "rule_id": "ai/x/crit", "severity": "CRITICAL", "line_number": 7,
+                "message": "crit", "cwe_id": "CWE-89",
+            }]
+        }))
+
+    monkeypatch.setattr(settings, "AI_ENGINE_VERIFY", True)  # global ON
+
+    # Project pB overrode verify OFF → no verdict.
+    engine = AIEngine(
+        client=_mk_client(), session_factory=session_factory,
+        categories=[OWASP_API01_BOLA],
+    )
+    rb = await engine.scan(tmp_path, service_name="demo", project="pB")
+    assert rb.findings and rb.findings[0].scan_verdict is None
+
+    # Project pA has no override → global ON → verdict present.
+    engine2 = AIEngine(
+        client=_mk_client(), session_factory=session_factory,
+        categories=[OWASP_API01_BOLA],
+    )
+    ra = await engine2.scan(tmp_path, service_name="demo", project="pA")
+    assert ra.findings and ra.findings[0].scan_verdict is not None
 
 
 async def test_scan_file_missing_on_disk_skipped(
@@ -678,3 +842,16 @@ async def test_real_scanner_default_includes_both_passes() -> None:
         assert engine_names == ["ai_opus", "ai_sonnet"]
     else:
         assert engine_names == ["ai_sonnet"]
+
+
+async def test_engine_name_is_public_for_dedup(session_factory):
+    """RealScanner's loop / resume / cost rows key off getattr(engine,
+    "engine_name", ...). AIEngine must expose it publicly so the two dual-pass
+    instances stay distinct instead of both collapsing to the class name
+    "AIEngine" (which would collide in scan_engine_runs). Regression for the
+    FEAT-009 cost-collision fix."""
+    sonnet = AIEngine(session_factory=session_factory, engine_name="ai_sonnet")
+    opus = AIEngine(session_factory=session_factory, engine_name="ai_opus")
+    assert getattr(sonnet, "engine_name", None) == "ai_sonnet"
+    assert getattr(opus, "engine_name", None) == "ai_opus"
+    assert sonnet.engine_name != opus.engine_name

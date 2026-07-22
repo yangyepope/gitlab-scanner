@@ -187,6 +187,73 @@ async def test_different_sha_creates_independent_rows(
     assert {r.sha for r in rows} == {"sha-1", "sha-2"}
 
 
+async def test_user_doc_persisted_but_not_fed_to_ai(
+    session: AsyncSession, tmp_path: Path
+) -> None:
+    """FEAT-018: a non-ai_context doc is stored (with its classification) for
+    console visibility, but must NOT enter the AI scan context."""
+    from sqlalchemy import select
+
+    from app.db import ServiceKnowledgeDocRow
+
+    write(tmp_path, "CLAUDE.md", "routing service")          # convention→ai_context
+    write(tmp_path, "docs/notes.md", "UNIQUE_USER_DOC_MARKER")  # candidate→user_doc
+
+    ingestor = KnowledgeIngestor(
+        classifier=StubClassifier(categorize_as={"docs/notes.md": "user_doc"}),
+    )
+    await ingestor.ingest(
+        session, service_name="tap", sha="sha-1", code_root=tmp_path
+    )
+    await session.commit()
+
+    rows = {
+        r.doc_path: r
+        for r in (await session.scalars(select(ServiceKnowledgeDocRow))).all()
+    }
+    assert rows["CLAUDE.md"].classification == "ai_context"
+    assert rows["docs/notes.md"].classification == "user_doc"
+
+    ctx = await build_ai_context(session, service_name="tap", sha="sha-1")
+    assert "routing service" in ctx                 # ai_context fed
+    assert "UNIQUE_USER_DOC_MARKER" not in ctx       # user_doc NOT fed
+
+
+async def test_human_edited_doc_survives_reingest(
+    session: AsyncSession, tmp_path: Path
+) -> None:
+    """FEAT-018: a doc marked human_edited is never overwritten by a later
+    re-ingestion, even when the repo file changed."""
+    from sqlalchemy import select
+
+    from app.db import ServiceKnowledgeDocRow
+
+    write(tmp_path, "CLAUDE.md", "v1 content")
+    ingestor = KnowledgeIngestor(classifier=StubClassifier())
+    await ingestor.ingest(
+        session, service_name="tap", sha="sha-1", code_root=tmp_path
+    )
+    await session.commit()
+
+    # Operator edits via the console (human_edited + new content).
+    row = (await session.scalars(select(ServiceKnowledgeDocRow))).one()
+    row.human_edited = True
+    row.content = "HUMAN EDITED"
+    await session.commit()
+
+    # Repo file changes; re-ingest the same sha.
+    write(tmp_path, "CLAUDE.md", "v2 from repo")
+    report = await ingestor.ingest(
+        session, service_name="tap", sha="sha-1", code_root=tmp_path
+    )
+    await session.commit()
+
+    assert report.write.updated == 0
+    assert report.write.skipped == 1
+    row = (await session.scalars(select(ServiceKnowledgeDocRow))).one()
+    assert row.content == "HUMAN EDITED"
+
+
 # ── build_ai_context ─────────────────────────────────────────────────
 
 

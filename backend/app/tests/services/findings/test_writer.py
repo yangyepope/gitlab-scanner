@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.db import (
     Base,
     FindingRow,
+    FindingScanRunRow,
     FindingVerdictRow,
     make_sqlite_engine,
 )
@@ -56,12 +57,21 @@ def test_dedup_key_stable_across_calls() -> None:
     a = compute_dedup_key(_f())
     b = compute_dedup_key(_f())
     assert a == b
-    assert a == "tap|semgrep|java.lang.security.audit.sql.injection|src/UserController.java|42"
+    assert a == "default|tap|semgrep|java.lang.security.audit.sql.injection|src/UserController.java|42"
 
 
 def test_dedup_key_handles_null_file_and_line() -> None:
     key = compute_dedup_key(_f(file_path=None, line_number=None))
-    assert key == "tap|semgrep|java.lang.security.audit.sql.injection|-|-"
+    assert key == "default|tap|semgrep|java.lang.security.audit.sql.injection|-|-"
+
+
+def test_dedup_key_scoped_by_project() -> None:
+    """FEAT-025: same service/rule/file/line in two projects → distinct keys
+    (no cross-project finding collision)."""
+    a = compute_dedup_key(_f(project="proj-a"))
+    b = compute_dedup_key(_f(project="proj-b"))
+    assert a != b
+    assert a.startswith("proj-a|") and b.startswith("proj-b|")
 
 
 def test_dedup_key_differs_per_engine() -> None:
@@ -91,7 +101,21 @@ async def test_upsert_insert_new_row(session: AsyncSession) -> None:
     assert row.status == "open"
     assert row.first_seen_sha == "sha-1"
     assert row.last_seen_sha == "sha-1"
-    assert row.dedup_key.startswith("tap|semgrep|")
+    assert row.dedup_key.startswith("default|tap|semgrep|")
+
+
+async def test_upsert_isolates_same_service_across_projects(
+    session: AsyncSession,
+) -> None:
+    """FEAT-025: two projects with an identically-named service + identical
+    finding identity produce two SEPARATE rows (no cross-project overwrite)."""
+    await upsert_finding(session, finding=_f(project="proj-a"), sha="s")
+    await upsert_finding(session, finding=_f(project="proj-b"), sha="s")
+    await session.commit()
+
+    rows = (await session.scalars(select(FindingRow))).all()
+    assert len(rows) == 2
+    assert {r.project for r in rows} == {"proj-a", "proj-b"}
 
 
 async def test_upsert_existing_updates_last_seen(session: AsyncSession) -> None:
@@ -110,6 +134,97 @@ async def test_upsert_existing_updates_last_seen(session: AsyncSession) -> None:
     assert row.last_seen_at == t2
     assert row.first_seen_sha == "sha-1"
     assert row.last_seen_sha == "sha-2"
+
+
+async def test_upsert_records_scan_run_id_on_insert(
+    session: AsyncSession,
+) -> None:
+    # 插入路径:last_seen_scan_run_id 落本次 run
+    await upsert_finding(session, finding=_f(), sha="sha-1", scan_run_id=7)
+    await session.commit()
+
+    row = (await session.scalars(select(FindingRow))).one()
+    assert row.last_seen_scan_run_id == 7
+
+
+async def test_upsert_refreshes_scan_run_id_on_update(
+    session: AsyncSession,
+) -> None:
+    # 更新路径:再次被观测到时刷新到新 run —— 这正是「最近 N 次」过滤的依据
+    await upsert_finding(session, finding=_f(), sha="sha-1", scan_run_id=7)
+    await session.commit()
+    await upsert_finding(session, finding=_f(), sha="sha-2", scan_run_id=9)
+    await session.commit()
+
+    row = (await session.scalars(select(FindingRow))).one()
+    assert row.last_seen_scan_run_id == 9
+
+
+# ── finding_scan_runs 观测记录(方案 C:按扫描次数看真实产出)──────────
+
+
+async def test_upsert_records_observation_on_insert(
+    session: AsyncSession,
+) -> None:
+    # 新插入的 finding 应登记一行观测 (finding, run)
+    out = await upsert_finding(session, finding=_f(), sha="sha-1", scan_run_id=7)
+    await session.commit()
+
+    obs = (await session.scalars(select(FindingScanRunRow))).all()
+    assert len(obs) == 1
+    assert obs[0].finding_id == out.finding_id
+    assert obs[0].scan_run_id == 7
+
+
+async def test_upsert_accumulates_observations_across_runs(
+    session: AsyncSession,
+) -> None:
+    # 同一 finding 被多次扫描到 → 每次 run 各记一行,这才是「每次扫描产出」的依据
+    await upsert_finding(session, finding=_f(), sha="sha-1", scan_run_id=7)
+    await upsert_finding(session, finding=_f(), sha="sha-2", scan_run_id=8)
+    await session.commit()
+
+    runs = {
+        o.scan_run_id
+        for o in (await session.scalars(select(FindingScanRunRow))).all()
+    }
+    assert runs == {7, 8}
+
+
+async def test_upsert_observation_idempotent_within_run(
+    session: AsyncSession,
+) -> None:
+    # 同一 run 内重复 upsert(如多引擎命中同一指纹)只记一行,不重复
+    await upsert_finding(session, finding=_f(), sha="sha-1", scan_run_id=7)
+    await upsert_finding(session, finding=_f(), sha="sha-1", scan_run_id=7)
+    await session.commit()
+
+    obs = (await session.scalars(select(FindingScanRunRow))).all()
+    assert len(obs) == 1
+
+
+async def test_upsert_without_run_id_records_no_observation(
+    session: AsyncSession,
+) -> None:
+    # 离线/无 run 场景不登记观测(scan_run_id=None)
+    await upsert_finding(session, finding=_f(), sha="sha-1", scan_run_id=None)
+    await session.commit()
+
+    obs = (await session.scalars(select(FindingScanRunRow))).all()
+    assert len(obs) == 0
+
+
+async def test_upsert_without_run_id_preserves_prior(
+    session: AsyncSession,
+) -> None:
+    # 离线/无 run 场景(scan_run_id=None)不得清掉已有精确值
+    await upsert_finding(session, finding=_f(), sha="sha-1", scan_run_id=7)
+    await session.commit()
+    await upsert_finding(session, finding=_f(), sha="sha-2", scan_run_id=None)
+    await session.commit()
+
+    row = (await session.scalars(select(FindingRow))).one()
+    assert row.last_seen_scan_run_id == 7
 
 
 async def test_upsert_does_not_resurrect_closed_finding(

@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .client import AIClient, parse_json_response
 
@@ -150,6 +150,11 @@ class VerificationResult:
     reason: str
     confidence: str   # 'high' | 'medium' | 'low'
     raw: dict | None = None
+    # LLM cost observability (FEAT-009) — token usage of THIS verify call,
+    # when the backend reports it. Filled by verify_finding, not parse().
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    model: str | None = None
 
     @classmethod
     def parse(cls, text: str) -> "VerificationResult | None":
@@ -234,4 +239,9 @@ async def verify_finding(
         parsed.refuted, parsed.confidence,
         parsed.reason[:120] if parsed.reason else "",
     )
-    return parsed
+    return replace(
+        parsed,
+        input_tokens=getattr(result, "input_tokens", None),
+        output_tokens=getattr(result, "output_tokens", None),
+        model=getattr(result, "model", None),
+    )

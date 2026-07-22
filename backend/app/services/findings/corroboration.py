@@ -105,11 +105,12 @@ class _GroupAccumulator:
             return "MEDIUM"                # AI dual pass
         return "LOW"                       # singleton
 
-    def to_row(self, service_name: str, now: datetime) -> FindingGroupRow:
+    def to_row(self, service_name: str, now: datetime, project: str = "default") -> FindingGroupRow:
         # Engines / rule_ids stored sorted so two scans with the same
         # group produce byte-identical evidence JSON (useful for diffs).
         return FindingGroupRow(
             service_name=service_name,
+            project=project,
             signature=self.signature,
             member_count=self.member_count,
             cross_type=self.cross_type,
@@ -142,6 +143,7 @@ async def corroborate(
     *,
     service_name: str,
     now: datetime | None = None,
+    project: str = "default",
 ) -> CorroborationReport:
     """Compute + persist `finding_groups` for `service_name`.
 
@@ -163,7 +165,8 @@ async def corroborate(
     # ── 1. Wipe prior groups (FK SET NULL clears findings pointer) ──
     await session.execute(
         delete(FindingGroupRow).where(
-            FindingGroupRow.service_name == service_name
+            FindingGroupRow.service_name == service_name,
+            FindingGroupRow.project == project,
         )
     )
     # Defensive: force-null any stragglers (shouldn't happen with FK,
@@ -171,13 +174,17 @@ async def corroborate(
     await session.execute(
         update(FindingRow)
         .where(FindingRow.service_name == service_name)
+        .where(FindingRow.project == project)
         .where(FindingRow.finding_group_id.is_not(None))
         .values(finding_group_id=None)
     )
 
     # ── 2. Load findings for the service ────────────────────────────
     rows = (await session.execute(
-        select(FindingRow).where(FindingRow.service_name == service_name)
+        select(FindingRow).where(
+            FindingRow.service_name == service_name,
+            FindingRow.project == project,
+        )
     )).scalars().all()
 
     # Sort by file_path then line for deterministic group ordering.
@@ -264,7 +271,7 @@ async def corroborate(
     cross_count = 0
     finding_to_group: dict[int, int] = {}
     for acc in accumulators.values():
-        row = acc.to_row(service_name, now)
+        row = acc.to_row(service_name, now, project)
         session.add(row)
         await session.flush()           # need row.id for the FK back-fill
         for fid in acc.finding_ids:

@@ -41,6 +41,8 @@ ENGINE_NAME = "spotbugs"
 class SpotBugsEngine:
     """Run SpotBugs + Find-Sec-Bugs over a Java project's compiled output."""
 
+    engine_name = ENGINE_NAME   # unified identity (findings.engine == scan_engine_runs)
+
     def __init__(
         self,
         *,

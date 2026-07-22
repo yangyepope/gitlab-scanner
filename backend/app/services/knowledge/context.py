@@ -22,7 +22,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import (
@@ -30,6 +30,7 @@ from app.db.models import (
     ServiceInterfaceRow,
     ServiceKnowledgeDocRow,
     ServiceOutboundCallRow,
+    ServiceProfileRow,
 )
 
 logger = logging.getLogger(__name__)
@@ -62,6 +63,7 @@ async def build_ai_context(
     sha: str | None,
     related_services: list[str] | None = None,
     budget: ContextBudget = ContextBudget(),
+    project: str = "default",
 ) -> str:
     """Assemble the AI context blob for a service finding.
 
@@ -75,19 +77,26 @@ async def build_ai_context(
                          services to also dump (knowledge docs only,
                          to keep the prompt focused)
       budget:            char-budget knobs (defaults from ADR-0011 G7)
+      project:           multi-project scoping (FEAT-025) — all queries are
+                         filtered to this project so context never mixes
+                         another project's same-named service.
     """
     sections: list[str] = []
     sections.append(f"# Service Context: {service_name}")
 
+    profile_text = await _render_service_profile(session, service_name, project=project)
+    if profile_text:
+        sections.append(profile_text)
+
     docs_text = await _render_service_knowledge(
-        session, service_name, sha, budget.primary
+        session, service_name, sha, budget.primary, project=project
     )
     sections.append(docs_text)
 
-    interfaces_text = await _render_interfaces(session, service_name)
+    interfaces_text = await _render_interfaces(session, service_name, project=project)
     sections.append(interfaces_text)
 
-    outbound_text = await _render_outbound_calls(session, service_name)
+    outbound_text = await _render_outbound_calls(session, service_name, project=project)
     sections.append(outbound_text)
 
     if related_services:
@@ -97,7 +106,7 @@ async def build_ai_context(
             sections.append(f"# Related Service: {related}")
             related_docs = await _render_service_knowledge(
                 session, related, sha=None, budget=budget.related,
-                level=2,
+                level=2, project=project,
             )
             sections.append(related_docs)
 
@@ -113,6 +122,7 @@ async def _fetch_historical_fp_bullets(
     *,
     max_items: int = 15,
     max_chars_each: int = 220,
+    project: str = "default",
 ) -> list[str]:
     """Pull recent FP-marked findings for this service and turn each into
     a one-line bullet suitable for the AI's "Confirmed past false
@@ -125,6 +135,7 @@ async def _fetch_historical_fp_bullets(
         select(FindingRow)
         .where(
             FindingRow.service_name == service_name,
+            FindingRow.project == project,
             FindingRow.status == "closed",
             FindingRow.closed_reason == "fp",
         )
@@ -148,12 +159,36 @@ async def _fetch_historical_fp_bullets(
     return bullets
 
 
+async def _render_service_profile(
+    session: AsyncSession, service_name: str, level: int = 2,
+    *, project: str = "default",
+) -> str:
+    """Render the operator-authored service-level profile (FEAT-022), or ''
+    when none exists. Placed above knowledge docs so human intent leads."""
+    row = (await session.scalars(
+        select(ServiceProfileRow).where(
+            ServiceProfileRow.service_name == service_name,
+            ServiceProfileRow.project == project,
+        )
+    )).first()
+    if row is None or not (row.business_summary or row.description):
+        return ""
+    h = "#" * level
+    parts = [f"{h} Service Profile (operator-authored)"]
+    if row.business_summary:
+        parts.append(row.business_summary.strip())
+    if row.description:
+        parts.append(row.description.strip())
+    return "\n\n".join(parts)
+
+
 async def _render_service_knowledge(
     session: AsyncSession,
     service_name: str,
     sha: str | None,
     budget: int,
     level: int = 2,
+    *, project: str = "default",
 ) -> str:
     """Render the dev-authored CLAUDE.md / docs/ai/*.md section.
 
@@ -165,7 +200,15 @@ async def _render_service_knowledge(
     header = f"{h} Business Knowledge"
 
     stmt = select(ServiceKnowledgeDocRow).where(
+        ServiceKnowledgeDocRow.project == project,
         ServiceKnowledgeDocRow.service_name == service_name,
+        # Only ai_context docs feed the AI scan (FEAT-018). user_doc/ops_doc
+        # are stored for console visibility but must NOT enter the prompt.
+        # NULL = legacy row (pre-FEAT-018) → treated as ai_context.
+        or_(
+            ServiceKnowledgeDocRow.classification == "ai_context",
+            ServiceKnowledgeDocRow.classification.is_(None),
+        ),
     )
     if sha is not None:
         stmt = stmt.where(ServiceKnowledgeDocRow.sha == sha)
@@ -203,7 +246,7 @@ async def _render_service_knowledge(
     # operator previously marked `closed_reason='fp'` for this service
     # becomes a "Confirmed past false positives" bullet. AI is told to
     # skip patterns matching these.
-    fp_bullets = await _fetch_historical_fp_bullets(session, service_name)
+    fp_bullets = await _fetch_historical_fp_bullets(session, service_name, project=project)
     if fp_bullets:
         deployment_ctx.known_fps.extend(
             b for b in fp_bullets if b not in deployment_ctx.known_fps
@@ -252,11 +295,14 @@ async def _render_service_knowledge(
 
 
 async def _render_interfaces(
-    session: AsyncSession, service_name: str
+    session: AsyncSession, service_name: str, *, project: str = "default",
 ) -> str:
     rows = list((await session.scalars(
         select(ServiceInterfaceRow)
-        .where(ServiceInterfaceRow.service_name == service_name)
+        .where(
+            ServiceInterfaceRow.service_name == service_name,
+            ServiceInterfaceRow.project == project,
+        )
     )).all())
 
     if not rows:
@@ -292,11 +338,14 @@ async def _render_interfaces(
 
 
 async def _render_outbound_calls(
-    session: AsyncSession, service_name: str
+    session: AsyncSession, service_name: str, *, project: str = "default",
 ) -> str:
     stmt = (
         select(ServiceOutboundCallRow)
-        .where(ServiceOutboundCallRow.service_name == service_name)
+        .where(
+            ServiceOutboundCallRow.service_name == service_name,
+            ServiceOutboundCallRow.project == project,
+        )
         .order_by(
             ServiceOutboundCallRow.target_host,
             ServiceOutboundCallRow.target_path,

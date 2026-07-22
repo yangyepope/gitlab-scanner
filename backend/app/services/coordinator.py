@@ -6,8 +6,9 @@ import asyncio
 import logging
 import uuid
 from datetime import datetime
-from typing import Protocol, runtime_checkable
+from typing import Callable, Protocol, runtime_checkable
 
+from app.core.config import settings
 from app.models import ScanStatus, ScanTask, ServiceChange
 
 logger = logging.getLogger(__name__)
@@ -34,8 +35,22 @@ class ScannerFn(Protocol):
 class ScanCoordinator:
     """Coordinates scan task lifecycle, per ServiceChange."""
 
-    def __init__(self, scanner: ScannerFn) -> None:
+    def __init__(
+        self,
+        scanner: ScannerFn,
+        *,
+        max_concurrent: Callable[[], int] | None = None,
+    ) -> None:
         self._scanner = scanner
+        # How many services may actually be *scanning* at once. Called live on
+        # every dispatch (default: read the settings singleton) so a console
+        # change to MAX_CONCURRENT_SCANS takes effect on the next scan without
+        # a restart — no fixed-size semaphore to rebuild.
+        self._max_concurrent = max_concurrent or (
+            lambda: settings.MAX_CONCURRENT_SCANS
+        )
+        self._active_scans = 0
+        self._slot = asyncio.Condition()
         self._active_by_key: dict[str, asyncio.Task[None]] = {}
         self._record_by_key: dict[str, ScanTask] = {}
         self._seen_dedup: set[str] = set()
@@ -97,21 +112,48 @@ class ScanCoordinator:
 
         return task
 
+    async def _acquire_slot(self) -> None:
+        """Block until a scan slot is free (< MAX_CONCURRENT_SCANS active).
+
+        The limit is read live each wake-up, so lowering/raising it from the
+        console applies to whatever is still queued. Cancellation while waiting
+        propagates cleanly: the counter is only incremented *after* wait_for
+        returns, with no await in between, so a cancelled waiter never holds a
+        slot (and `_run` never calls `_release_slot`)."""
+        async with self._slot:
+            await self._slot.wait_for(
+                lambda: self._active_scans < self._max_concurrent()
+            )
+            self._active_scans += 1
+
+    async def _release_slot(self) -> None:
+        async with self._slot:
+            self._active_scans -= 1
+            self._slot.notify_all()
+
     async def _run(self, task: ScanTask) -> None:
-        task.status = ScanStatus.RUNNING
-        task.started_at = datetime.now()
+        # Wait for a free slot BEFORE flipping to RUNNING / touching the DB, so
+        # queued services don't show up as "running" and the console sees at
+        # most MAX_CONCURRENT_SCANS live scans. Cancelled-while-queued tasks
+        # stay QUEUED here and are repaired to CANCELLED by the done-callback.
+        await self._acquire_slot()
         try:
-            await self._scanner(task.service_change)
-            task.status = ScanStatus.COMPLETED
-        except asyncio.CancelledError:
-            task.status = ScanStatus.CANCELLED
-            raise
-        except Exception as exc:
-            task.status = ScanStatus.FAILED
-            task.error = repr(exc)
-            logger.exception("scan task %s failed", task.task_id)
+            task.status = ScanStatus.RUNNING
+            task.started_at = datetime.now()
+            try:
+                await self._scanner(task.service_change)
+                task.status = ScanStatus.COMPLETED
+            except asyncio.CancelledError:
+                task.status = ScanStatus.CANCELLED
+                raise
+            except Exception as exc:
+                task.status = ScanStatus.FAILED
+                task.error = repr(exc)
+                logger.exception("scan task %s failed", task.task_id)
+            finally:
+                task.finished_at = datetime.now()
         finally:
-            task.finished_at = datetime.now()
+            await self._release_slot()
 
     async def wait_all(self) -> None:
         if not self._all_async_tasks:

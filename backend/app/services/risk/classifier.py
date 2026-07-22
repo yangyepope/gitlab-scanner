@@ -51,6 +51,11 @@ class RiskClassification:
     reason: str = ""
     prompt_version: str = PROMPT_VERSION
     failed: bool = False
+    # LLM cost observability (FEAT-009) — token usage of the classify call.
+    # None for the rule-based prefilter (zero-token) path.
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    model: str | None = None
 
 
 def _safe_default(reason: str) -> RiskClassification:
@@ -237,7 +242,11 @@ class LLMRiskClassifier:
         if result.failed:
             logger.warning("LLMRiskClassifier: LLM failed for %s: %s", where, result.failure_reason)
             return _safe_default(result.failure_reason or "LLM call failed")
-        return _parse_response(result.text, where=where)
+        rc = _parse_response(result.text, where=where)
+        rc.input_tokens = getattr(result, "input_tokens", None)
+        rc.output_tokens = getattr(result, "output_tokens", None)
+        rc.model = getattr(result, "model", None)
+        return rc
 
 
 class CompositeRiskClassifier:
@@ -252,3 +261,28 @@ class CompositeRiskClassifier:
         if rule_hit is not None:
             return rule_hit
         return await self._llm.classify(ctx)
+
+
+# ── Classification-logic version (FIX-007) ────────────────────────────
+# The interface_risk_runs resume marker is keyed by this version. Folding a
+# fingerprint of the ACTUAL classification logic (prefilter regexes + LLM
+# system prompt) into it means: change any rule/prompt → version changes →
+# stale (service, sha) classifications no longer match the resume filter and
+# get RE-JUDGED on the next scan. Without this, a fix like the
+# `getFrontendErrorCodes` guard never reaches already-classified shas
+# (the mislabel lingers because risk classification "resumes" and skips them).
+import hashlib as _hashlib
+
+_CLASSIFY_LOGIC_FINGERPRINT = _hashlib.sha256(
+    "\x1f".join([
+        PROMPT_VERSION,
+        _ERROR_HANDLER_RE.pattern,
+        _ERROR_PATH_RE.pattern,
+        _INFRA_PATH_RE.pattern,
+        _ESCALATE_RE.pattern,
+        _SYSTEM_PROMPT,
+    ]).encode("utf-8")
+).hexdigest()[:8]
+
+# Used as the interface_risk_runs resume key (NOT PROMPT_VERSION directly).
+CLASSIFY_VERSION = f"{PROMPT_VERSION}+{_CLASSIFY_LOGIC_FINGERPRINT}"

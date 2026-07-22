@@ -36,7 +36,12 @@ class DiscoveredDoc:
     doc_path: str                                     # relative to service root
     content: str                                      # raw markdown text
     content_hash: str                                 # SHA-256 of `content`
-    source: Literal["convention", "ai_detected"]
+    source: Literal["convention", "ai_detected", "manual"]
+
+    # Knowledge kind (FEAT-018): ai_context | user_doc | ops_doc. Convention
+    # docs are tagged ai_context (they're authoritative AI context). Only
+    # ai_context is fed to the AI scan; the rest are stored for visibility.
+    classification: str | None = None
 
     # Only populated for ai_detected:
     classification_reason: str | None = None
@@ -172,6 +177,7 @@ class KnowledgeDocDiscoverer:
             content=content,
             content_hash=hashlib.sha256(content.encode("utf-8")).hexdigest(),
             source="convention",
+            classification="ai_context",
         )
 
     def _read_as_candidate(

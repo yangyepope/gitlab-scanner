@@ -57,6 +57,11 @@ class ChangeEvent(BaseModel):
 
     triggered_at: datetime = Field(default_factory=datetime.now)
 
+    # True = 控制台 /admin/scan 合成的事件(非真实 GitLab webhook)。
+    # 手动触发也复用 event_type='push' 以匹配调度逻辑,故不能靠 event_type
+    # 区分手动/自动;由本标记显式判定:trigger_type = 'manual' if manual else event_type。
+    manual: bool = False
+
     @property
     def is_main_branch_push(self) -> bool:
         return self.event_type == "push" and self.ref in MAIN_BRANCH_NAMES

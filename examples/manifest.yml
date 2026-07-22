@@ -15,7 +15,7 @@ groups:
 
       - name: sts
         repo_url: http://code.paraview.cn/aigs/middleground/sts.git
-        ref: main
+        ref: develop
         path_in_repo: .
         language: java
         framework: spring-boot

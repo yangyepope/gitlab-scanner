@@ -396,12 +396,16 @@ async def classify_candidates(
     classifier: Classifier | None = None,
     concurrency: int | None = None,
 ) -> list[DiscoveredDoc]:
-    """Classify every candidate and convert the `ai_context` ones into
+    """Classify every candidate and convert the kept ones into
     `DiscoveredDoc` entries ready for DB write-back.
 
-    Candidates classified as anything else are dropped — the caller never
-    needs to know they existed. Failure to classify is recorded on the
-    *returned* doc only when the candidate was tentatively kept.
+    FEAT-018: docs classified as `ai_context` / `user_doc` / `ops_doc` are
+    ALL returned (carrying their `classification`) so the console can see
+    them; only `skip` is dropped. AI-context feeding is decided later at
+    read time by `classification` (see knowledge/context.py) — persisting a
+    `user_doc` does NOT put it in front of the AI. The classifier LLM call
+    already ran for every candidate, so keeping non-`ai_context` results is
+    free (previously they were computed then discarded).
     """
     if not candidates:
         return []
@@ -413,13 +417,14 @@ async def classify_candidates(
     async def one(cand: MdCandidate) -> DiscoveredDoc | None:
         async with sem:
             result = await classifier.classify(cand)
-        if result.category != "ai_context":
+        if result.category == "skip":
             return None
         return DiscoveredDoc(
             doc_path=cand.doc_path,
             content=cand.content,
             content_hash=cand.content_hash,
             source="ai_detected",
+            classification=result.category,
             classification_reason=result.reason,
             classifier_prompt_version=result.prompt_version,
         )

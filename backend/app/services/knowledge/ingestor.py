@@ -74,6 +74,7 @@ class KnowledgeIngestor:
         sha: str,
         code_root: Path,
         path_in_repo: str = ".",
+        project: str = "default",
     ) -> IngestionReport:
         """Run the full pipeline for one (service, sha, code_root)."""
         discovery = self._discoverer.discover(code_root, path_in_repo)
@@ -90,6 +91,7 @@ class KnowledgeIngestor:
             service_name=service_name,
             sha=sha,
             docs=all_docs,
+            project=project,
         )
 
         logger.info(

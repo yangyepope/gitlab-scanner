@@ -26,8 +26,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import settings
-from app.db.models import ServiceInterfaceRow
+from app.db.models import FindingRow, ServiceInterfaceRow
 from app.services.engines.semgrep import ScanResult
+from app.services.engines._base import accumulate_usage
 from app.services.findings import FindingInput, ScanVerdictInput
 from app.services.knowledge import build_ai_context
 from app.services.rules import (
@@ -36,7 +37,7 @@ from app.services.rules import (
     format_rules_block,
 )
 
-from .categories import DEFAULT_CATEGORIES, HuntCategory
+from .categories import HuntCategory
 from .client import AIClient, AnthropicAIClient, parse_json_response
 from .cross_service import CrossServiceResolver, CrossServiceTarget
 from .skills import NullSkillLoader, SkillLoader, format_methodology_block
@@ -72,7 +73,9 @@ class AIEngine:
                             interface. Phase 1 default = StubCallGraphProvider
                             (whole-handler-file); CodeQL provider replaces
                             this when available.
-      - `categories`:       HuntCategory list (default = DEFAULT_CATEGORIES)
+      - `categories`:       HuntCategory list; None (default) = load the
+                            editable set from the DB each scan (FEAT-017),
+                            falling back to code constants on an empty table
       - `concurrency`:      max parallel LLM calls
       - `max_scope_chars`:  per-scope token budget; over → truncate
     """
@@ -101,8 +104,14 @@ class AIEngine:
         self._client = client or AnthropicAIClient()
         self._sessions = session_factory
         self._call_graph = call_graph or StubCallGraphProvider()
-        self._categories = categories if categories is not None else list(DEFAULT_CATEGORIES)
+        # None = load the category set from the DB each scan (FEAT-017,
+        # editable + hot-reload). An explicit list (tests / callers that
+        # pin categories) bypasses the DB and is used verbatim.
+        self._categories = categories
         self._extra_categories_if_llm = list(extra_categories_if_llm or [])
+        # An explicit `concurrency=` (tests) wins over per-project resolution;
+        # None → resolved per-project in scan() (FEAT-027), default from settings.
+        self._concurrency_arg = concurrency
         self._concurrency = concurrency or settings.AI_ENGINE_CONCURRENCY
         self._max_scope_chars = (
             max_scope_chars if max_scope_chars is not None
@@ -120,14 +129,24 @@ class AIEngine:
         # ADR-0015 §7: engine_name is the dedup_key axis between dual passes
         # ("ai_sonnet" / "ai_opus"). Different names → different rows.
         self._engine_name = engine_name
+        # Public alias: RealScanner's engine loop, resume dedup, and per-engine
+        # cost rows key off `getattr(engine, "engine_name", ...)`. Without a
+        # public attribute both AI passes would collapse to the class name
+        # "AIEngine" and collide (opus overwriting sonnet). Expose it so the
+        # two passes stay distinct everywhere. (FEAT-009)
+        self.engine_name = engine_name
         # Tech stack — set per-scan via scan(tech_stack=...) kwarg. Used
         # to substitute the __TECH_STACK__ token in category prompts so
         # the same 22 categories work for Java / Python / Go / etc.
         self._tech_stack: str | None = None
+        self._project: str = "default"
         # Adversarial verification toggle (task #179). When True, each
         # AI finding gets a second-pass LLM that tries to refute it;
         # refuted findings are dropped.
         self._verify_enabled = settings.AI_ENGINE_VERIFY
+        # Selective-verify severities (FEAT-023). Resolved per-project in scan()
+        # (FEAT-027); this construction default covers the no-scan case.
+        self._verify_severities = settings.AI_ENGINE_VERIFY_SEVERITIES
         # ADR-0015 §6: cross-service Feign join. When enabled, AI scope
         # for an interface extends to include the handler code of the
         # downstream interface it calls via Feign.
@@ -150,27 +169,60 @@ class AIEngine:
 
     async def scan(
         self, code_root: Path, *, service_name: str, sha: str | None = None,
-        tech_stack: str | None = None,
+        tech_stack: str | None = None, run_id: int | None = None,
+        project: str = "default",
     ) -> ScanResult:
-        if not self._categories:
-            return ScanResult(status="ok", findings=[])
         # Stash for _scan_one to substitute __TECH_STACK__ in prompts
         self._tech_stack = tech_stack
+        # Multi-project scoping (FEAT-025) — stamped onto every FindingInput
+        # so AI findings (persisted via the per-plan checkpoint) carry project.
+        self._project = project
+
+        # Per-project scan-config overrides (FEAT-027 / M3): verify toggle,
+        # verify severities and concurrency resolve to this project's value if
+        # it overrode them, else the global settings value. Read once per scan
+        # (same single-scan-per-engine-instance assumption as self._project /
+        # self._tech_stack above). An explicit construction-time concurrency=
+        # (tests) still wins.
+        from app.services.project_config_store import resolve_scan_config
+        async with self._sessions() as session:
+            eff = await resolve_scan_config(session, project)
+        self._verify_enabled = eff["AI_ENGINE_VERIFY"]
+        self._verify_severities = eff["AI_ENGINE_VERIFY_SEVERITIES"]
+        self._concurrency = self._concurrency_arg or eff["AI_ENGINE_CONCURRENCY"]
+
+        # Resolve the category set. When categories weren't pinned at
+        # construction (production), load them from the DB each scan so
+        # console edits (prompt/enable/add) apply on the next scan without a
+        # restart (FEAT-017). Empty table → load_hunt_categories falls back
+        # to the code constants, so behavior is unchanged until seeded.
+        if self._categories is not None:
+            base_categories = list(self._categories)
+            llm_categories = list(self._extra_categories_if_llm)
+        else:
+            from .category_store import load_hunt_categories
+            async with self._sessions() as session:
+                base_categories, llm_categories = await load_hunt_categories(
+                    session
+                )
+
+        if not base_categories:
+            return ScanResult(status="ok", findings=[])
 
         # Detect LLM usage in the codebase and append LLM Top 10 audit
         # categories if matched. Done per-scan rather than at construction
         # because RealScanner builds engines once and reuses across many
         # services (task #167).
-        active_categories = list(self._categories)
-        if self._extra_categories_if_llm:
+        active_categories = list(base_categories)
+        if llm_categories:
             from .llm_usage_detection import detect_llm_usage
             if detect_llm_usage(code_root):
-                active_categories.extend(self._extra_categories_if_llm)
+                active_categories.extend(llm_categories)
                 logger.info(
                     "AIEngine[%s]: LLM usage detected — adding %d "
                     "LLM-specific categories (now %d total)",
                     self._engine_name,
-                    len(self._extra_categories_if_llm),
+                    len(llm_categories),
                     len(active_categories),
                 )
 
@@ -275,7 +327,11 @@ class AIEngine:
         # That way an interrupted scan can resume by re-querying done plans
         # next time (task #174). When `sha` is None (legacy path / tests
         # without a SHA), checkpointing is skipped.
-        from app.services.findings import upsert_finding
+        from app.services.findings import (
+            add_verdict,
+            link_finding_to_interface,
+            upsert_finding,
+        )
         from app.services.scan_resume import record_ai_plan_attempt
 
         async def checkpoint_plan(
@@ -288,7 +344,40 @@ class AIEngine:
             try:
                 async with self._sessions() as session:
                     for f in plan_findings:
-                        await upsert_finding(session, finding=f, sha=sha)
+                        # Atomic per-plan write (task #174 + FIX-011): the
+                        # finding row, its scan verdict, interface attribution
+                        # and scan_run_id all land in the SAME transaction as
+                        # the ai_plan_runs checkpoint. Previously verdict +
+                        # attribution + run_id were written only later by
+                        # RealScanner._run_engine; a run that died between the
+                        # checkpoint and that step (timeout / crash) — or a
+                        # resume that skips the "completed" plan — left the
+                        # finding permanently without a verdict (BUG-003).
+                        upserted = await upsert_finding(
+                            session, finding=f, sha=sha, scan_run_id=run_id,
+                        )
+                        if f.scan_verdict is not None:
+                            await add_verdict(
+                                session,
+                                finding_id=upserted.finding_id,
+                                verdict=f.scan_verdict.verdict,       # type: ignore[arg-type]
+                                confidence=f.scan_verdict.confidence,  # type: ignore[arg-type]
+                                layer="scan",
+                                reasoning=f.scan_verdict.reasoning,
+                                model=self._engine_name,
+                            )
+                        if f.interface_id is not None:
+                            row = await session.get(
+                                FindingRow, upserted.finding_id,
+                            )
+                            if row is not None:
+                                row.interface_id = f.interface_id
+                            await link_finding_to_interface(
+                                session,
+                                finding_id=upserted.finding_id,
+                                interface_id=f.interface_id,
+                                via="direct_handler",
+                            )
                     await record_ai_plan_attempt(
                         session,
                         service_name=service_name, sha=sha,
@@ -298,6 +387,7 @@ class AIEngine:
                         prompt_version=plan.category.prompt_version,
                         findings_count=len(plan_findings),
                         outcome=outcome,
+                        project=self._project,
                     )
                     await session.commit()
             except Exception:
@@ -311,11 +401,17 @@ class AIEngine:
                     plan.category.name,
                 )
 
+        # Per-scan LLM token accumulator (FEAT-009). Mutated from concurrent
+        # per-plan tasks — safe because asyncio is single-threaded and each
+        # `+=` runs without an intervening await. Reported on the ScanResult
+        # so RealScanner can persist per-engine cost.
+        usage_acc = {"input": 0, "output": 0, "model": None}
+
         async def run(plan: _InterfaceScanPlan) -> list[FindingInput]:
             async with sem:
                 try:
                     plan_findings = await self._scan_one(
-                        plan, service_ctx, service_name,
+                        plan, service_ctx, service_name, usage_acc,
                     )
                 except BaseException:
                     await checkpoint_plan(plan, [], outcome="failed")
@@ -360,7 +456,19 @@ class AIEngine:
                 continue
             findings.extend(r)
 
-        return ScanResult(status="ok", findings=findings)
+        return ScanResult(
+            status="ok",
+            findings=findings,
+            input_tokens=usage_acc["input"] or None,
+            output_tokens=usage_acc["output"] or None,
+            model=usage_acc["model"],
+            # When sha is set, checkpoint_plan already persisted findings +
+            # scan verdicts + interface attribution + scan_run_id atomically,
+            # so RealScanner must NOT re-persist (avoids double write). The
+            # sha=None path (legacy/tests) skips checkpointing → leave False
+            # so RealScanner still persists.
+            persisted=sha is not None,
+        )
 
     # ── internals ─────────────────────────────────────────────────
 
@@ -371,10 +479,14 @@ class AIEngine:
         async with self._sessions() as session:
             ctx = await build_ai_context(
                 session, service_name=service_name, sha=None,
+                project=self._project,
             )
             rows = (await session.scalars(
                 select(ServiceInterfaceRow)
-                .where(ServiceInterfaceRow.service_name == service_name)
+                .where(
+                    ServiceInterfaceRow.service_name == service_name,
+                    ServiceInterfaceRow.project == self._project,
+                )
                 .order_by(ServiceInterfaceRow.id)
             )).all()
         return ctx, list(rows)
@@ -425,6 +537,7 @@ class AIEngine:
         Modifies `scope.code_bundle` in place."""
         targets = await self._cross_service.resolve(
             code=scope.code_bundle, current_service=current_service,
+            project=self._project,
         )
         if not targets:
             return
@@ -475,20 +588,31 @@ class AIEngine:
                 )
             )
 
-    def _get_rules_block(self, category_name: str) -> str:
+    def _get_rules_block(self, category: HuntCategory) -> str:
         """Return the formatted rules block for a category, cached.
 
         Same category → same rules → same block across all interfaces in
-        this scan, so cache after first build.
+        this scan, so cache after first build. Uses the category's own
+        owasp/cwe/asvs refs when it carries them (DB-backed, editable);
+        otherwise falls back to the name→CATEGORY_TO_QUERIES lookup
+        (code-defined categories).
         """
-        cached = self._rules_block_cache.get(category_name)
+        cached = self._rules_block_cache.get(category.name)
         if cached is not None:
             return cached
-        rules = self._rules_registry.find_relevant_to_category(
-            category_name, max_rules=self._max_rules_per_category,
-        )
+        if category.owasp_refs or category.cwes or category.asvs_chapters:
+            rules = self._rules_registry.find_relevant(
+                owasp=category.owasp_refs,
+                cwes=category.cwes,
+                asvs_chapters=category.asvs_chapters,
+                max_rules=self._max_rules_per_category,
+            )
+        else:
+            rules = self._rules_registry.find_relevant_to_category(
+                category.name, max_rules=self._max_rules_per_category,
+            )
         block = format_rules_block(rules, max_chars=self._max_rules_block_chars)
-        self._rules_block_cache[category_name] = block
+        self._rules_block_cache[category.name] = block
         return block
 
     async def _get_methodology_block(self, category: HuntCategory) -> str:
@@ -542,10 +666,11 @@ class AIEngine:
         plan: _InterfaceScanPlan,
         service_ctx: str,
         service_name: str,
+        usage_acc: dict | None = None,
     ) -> list[FindingInput]:
         # Pull category-relevant rules from the registry (cached per
         # category — same set across all interfaces in this run).
-        rules_block = self._get_rules_block(plan.category.name)
+        rules_block = self._get_rules_block(plan.category)
 
         # Inject methodology guidance (task #162). Same skill set
         # across all interfaces under this category → cached + cheap
@@ -578,6 +703,12 @@ class AIEngine:
             system=system_prompt,
             user=user,
         )
+        accumulate_usage(
+            usage_acc,
+            getattr(result, "input_tokens", None),
+            getattr(result, "output_tokens", None),
+            getattr(result, "model", None),
+        )
         if result.failed:
             logger.warning(
                 "AIEngine: LLM call failed for interface=%s category=%s — %s",
@@ -601,10 +732,23 @@ class AIEngine:
         if findings and self._verify_enabled:
             from .verifier import verify_finding
             survivors: list[FindingInput] = []
+            # Selective verify (FEAT-023): only severities in this set get the
+            # refutation pass; others are kept as-is (no scan verdict).
+            # Per-project effective value resolved in scan() (FEAT-027).
+            allowed_sev = {
+                s.strip().upper()
+                for s in self._verify_severities.split(",")
+                if s.strip()
+            }
             # The code excerpt is already prepared on the scope — reuse
             # so we don't pay re-formatting per finding.
             code_excerpt = plan.scope.code_bundle
             for f in findings:
+                if allowed_sev and (f.severity or "").upper() not in allowed_sev:
+                    # Below the verify-severity policy — keep without a
+                    # second pass (parity with verify-off for this finding).
+                    survivors.append(f)
+                    continue
                 vr = await verify_finding(
                     self._client,
                     engine=self._engine_name,
@@ -616,6 +760,9 @@ class AIEngine:
                     message=f.message or "",
                     code=code_excerpt,
                     service_context=service_ctx,
+                )
+                accumulate_usage(
+                    usage_acc, vr.input_tokens, vr.output_tokens, vr.model,
                 )
                 if vr.refuted and vr.confidence in ("high", "medium"):
                     logger.info(
@@ -664,6 +811,7 @@ class AIEngine:
 
                 out.append(FindingInput(
                     service_name=service_name,
+                    project=self._project,
                     engine=self._engine_name,
                     rule_id=rule_id,
                     severity=severity,

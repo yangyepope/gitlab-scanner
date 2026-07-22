@@ -99,3 +99,38 @@ class ScanResult:
     status: ScanStatus
     findings: list  # list[FindingInput]
     message: str = ""
+    # LLM cost observability (FEAT-009): token usage aggregated across all
+    # LLM calls this engine made during the scan. None for non-LLM engines
+    # (semgrep/trivy/…); populated by AIEngine. `model` is the primary model
+    # the engine ran (best-effort; dual-pass engines report their own model).
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    model: str | None = None
+    # True when the engine already persisted its findings (+ verdicts +
+    # interface attribution + scan_run_id) itself — e.g. AIEngine's per-plan
+    # checkpoint. RealScanner then skips its own re-persist to avoid a
+    # double write. Non-checkpointing engines leave this False.
+    persisted: bool = False
+
+
+def accumulate_usage(
+    acc: dict | None,
+    in_tok: int | None,
+    out_tok: int | None,
+    model: str | None,
+) -> None:
+    """Add one LLM call's token usage to a per-scan accumulator (FEAT-009).
+
+    Shared by AIEngine, the finding reviewer, and the risk classifier so the
+    cost-aggregation rule lives in one place. `acc` is a dict with keys
+    "input"/"output"/"model"; no-op when acc is None. Keeps the first
+    non-null model seen. Falsy (0/None) token values are ignored.
+    """
+    if acc is None:
+        return
+    if in_tok:
+        acc["input"] += in_tok
+    if out_tok:
+        acc["output"] += out_tok
+    if model and acc.get("model") is None:
+        acc["model"] = model

@@ -5,6 +5,7 @@ with a deterministic rule-based prefilter.
 See app/services/risk/classify.py for the orchestrator.
 """
 from app.services.risk.classifier import (
+    CLASSIFY_VERSION,
     PROMPT_VERSION,
     CompositeRiskClassifier,
     LLMRiskClassifier,
@@ -16,6 +17,7 @@ from app.services.risk.classify import InterfaceRiskClassifier, RiskReport
 from app.services.risk.inputs import InterfaceRiskInput
 
 __all__ = [
+    "CLASSIFY_VERSION",
     "PROMPT_VERSION",
     "CompositeRiskClassifier",
     "InterfaceRiskClassifier",

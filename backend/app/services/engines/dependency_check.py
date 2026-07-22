@@ -73,6 +73,8 @@ def _maven_local_repo() -> Path | None:
 class DependencyCheckEngine:
     """Run OWASP Dependency-Check against a code root; emit CVE findings."""
 
+    engine_name = ENGINE_NAME   # unified identity (findings.engine == scan_engine_runs)
+
     def __init__(
         self,
         *,

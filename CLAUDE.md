@@ -335,6 +335,8 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 1. **全链路 async**:I/O(GitLab API、DB、子进程、LLM 调用)一律 `async`,禁止在协程里调用阻塞库。需要阻塞调用时用 `asyncio.to_thread` / `run_in_executor`,不要直接 `requests` / `time.sleep`。
 2. **必须响应取消**:Scanner / 引擎里的长任务必须正确传播 `asyncio.CancelledError`(supersession 会取消旧任务),`except Exception` 不能吞掉 `CancelledError`。
 3. **并发有界**:并发拉源码 / LLM / 引擎调用走配置项上限(`MAX_CONCURRENT_PULLS`、`*_CONCURRENCY`),用 `asyncio.Semaphore`,不要无界 `gather` 打爆下游。
+4. **长任务持久状态必须在所有出口收敛**(FIX-006 沉淀):凡"入口置 in-progress、结尾置 done"的持久状态行(如 `scan_runs`),其驱动函数必须在**成功 / 异常 / 取消**三条出口都显式落到终态——不能只在 happy path `close_run`,否则失败会留下 `running` 孤儿,只能靠外部兜底(下次触发 abort / 心跳 sweeper 超时)兜,读起来像卡死。取消(supersession)可按业务保留给上游兜底,但须在代码注释写明理由。**进程崩溃/重启是第四条出口**(FIX-009 沉淀):进程被 kill 时没有任何 except/finally 能跑,行必然留 `running`;因此**启动时必须对账**——新进程一启动就把残留的 `running` 行判为孤儿(它不可能属于刚起的进程),立刻收敛为 `interrupted`(别等 30 分钟 sweeper),并按断点(`ai_plan_runs`/`interface_risk_runs`)自动续跑,否则重启一次就静默丢一次在跑的扫描。
+5. **终态行不可再被进度写入污染;进度展示由后端单一权威推导**(FIX-010 沉淀):① 一旦某行进入终态(`timed_out`/`failed`/`aborted`/`completed`),所有"打进度"的写(`mark_phase_done`/`mark_engine_done`/`set_current_stage`)必须 `status != "running"` 就 no-op——否则被 sweeper 提前 reap 的活体扫描会继续打 phase,产生"已超时却每一步都 ✓"的自相矛盾。② 进度清单不许前端各自按状态**猜** ✓;由后端从 `status + current_stage` 一处推导出逐阶段状态(done/running/failed/pending),终态时卡住那步是 `failed`、其后是 `pending`。派生视图与状态字段冲突 = 状态机漏了一条出口或多处各推一套。
 
 ## FastAPI
 
@@ -347,12 +349,14 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 1. 所有外部输入(webhook payload、manifest、引擎输出)先过 Pydantic 模型再进业务逻辑;下游只看归一化对象(如 `ChangeEvent`),不碰原始 JSON。
 2. 配置只从 [core/config.py](backend/app/core/config.py) 的 `Settings` 读,**不在代码里硬编码** 端口 / 服务名 / 路径 / 魔法数(见协作偏好)。新增配置项必须同步 `.env.example`(见多环境规则)。
 3. 用 v2 写法:`field_validator` / `model_validator` / `Field(...)`,不要 v1 的 `@validator` / `class Config`。
+4. **响应模型新增/改字段,必须同步该模型的所有手写构造点**(FIX-012/BUG-005 沉淀):同一个响应模型(如 `FindingItem`)常在多个 handler 里手写 `Model(...)` 构造。给它加一个**必填**字段(哪怕类型是 `X | None`,只要没默认值就是必填),只改一处、漏改另一处,会在特定数据路径(如"有 findings 的接口详情")才 `ValidationError` 500,happy path 长期掩盖。能收敛到单一构造入口最好;不能则新增字段时 grep 所有 `Model(` 构造点逐一对齐,并补一条覆盖该数据路径的回归测试。
 
 ## SQLAlchemy 2.0(异步)
 
 1. 用 2.0 风格:`Mapped[...]` + `mapped_column()`,`select()` + `await session.execute()`,不用 legacy `Query`。
 2. session 生命周期由依赖 / `session_factory` 管理,用 `async with`;不要跨请求复用 session。
 3. **schema 变更必须配 Alembic 迁移**,且同步 `db/models.py` 与所有引用旧字段的查询(见代码修改安全规则);不留双轨字段。
+4. **新增表必须进迁移史,不能只靠 `create_all`**(FIX-005 沉淀):`Base.metadata` 里的每张表都要有对应的 `create_table` 迁移,否则新机器 `alembic upgrade head` 建不出该表,且后续 FK 到它的迁移会在 Postgres 上直接失败。防线:`app/tests/db/test_migrations_match_models.py` 断言 `upgrade head` 建出的表集 == 模型表集,漏一张就红。历史上 `create_all` 建的表若要补进迁移史,插到"第一个引用它的迁移之前"并做幂等(`inspect().get_table_names()` 存在即跳过),避免打挂已 `stamp` 的现网库。
 
 ## 扫描引擎(插件)
 
@@ -361,6 +365,8 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 3. 加 `*_OPTIONAL` 开关,二进制缺失时优雅降级。重型构建产物(CodeQL DB、Java `target/classes`)在引擎间共享,**同一服务不重复构建**。
 4. 引擎输出统一收敛为 `FindingRow`,跨引擎同一问题靠互证机制提升置信度(ADR-0016),不要各引擎各写一套结果格式。
 5. **身份字段必须在唯一写入口归一化**(FIX-002 沉淀):参与 dedup / 互证 / 归因匹配的字段(`cwe_id`、`file_path`)由 `upsert_finding` 统一归一化(如 `normalize_cwe`),引擎适配层必须产出**仓库相对路径**(SpotBugs 等字节码引擎的包路径要先解析);禁止各引擎带着自家格式直写 DB——字符串比较的匹配机制会静默失效。
+6. **跳过/续跑不得产生静默覆盖缺口**(FIX-007/008/011、BUG-003 沉淀):任何为省算力/token 的"跳过 / 续跑 / 失败短路"分支,不许"沉默地不处理"。要么落一条**可区分的标记**(失败/跳过原因,如复核失败写 `needs_review` 而非 `continue`),要么其**去重/续跑键包含所依据的逻辑版本**(如风险分级 resume 键用 `CLASSIFY_VERSION`=提示词+预过滤正则指纹,逻辑一改旧数据自动失效重判)。判据:"从未处理""处理了但失败(应重试)""按旧逻辑处理过(应重判)"三种状态必须可区分——安全扫描里把它们压成"没有记录"=可能漏判真漏洞而无人知。**续跑键所标的"完成"必须是完整完成**(FIX-011):若某条持久化数据(如 AI finding 的 scan 裁决 / interface 归属 / run_id)被留在续跑边界之外的**后一步**去写,run 在两步之间挂掉就会让"已标 completed 的 plan"实际缺数据、且续跑跳过永不补——把"落库"与"标完成"收敛进**同一事务**,别拆两段。
+7. **每个引擎的 `engine_name` 是唯一身份,三处必须一致**(FEAT-028 沉淀):引擎标识用于 `findings.engine`、`scan_engine_runs.engine_name`、引擎目录(`GET /engines`)、resume 的 `engines_completed`、成本聚合——必须是**同一个值**。每个引擎类须暴露 `engine_name` 类属性(= 模块 `ENGINE_NAME` 常量,如 `"semgrep"`);禁止让 `scan.py` 回退到类名(`"SemgrepEngine"`)——那会让 findings 用常量名、cost 用类名,前端按引擎聚合时静默对不上(双轨)。防线:`app/tests/services/engines/test_catalog.py::test_engine_catalog_matches_roster` 构造真实引擎集断言每个 `engine_name` 都在目录里,新引擎漏配即红。
 
 ## LLM 调用
 

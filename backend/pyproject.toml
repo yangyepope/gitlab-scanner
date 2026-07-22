@@ -21,9 +21,16 @@ dependencies = [
     # asyncpg; local/test migrations on SQLite need no extra driver.
     "psycopg2-binary>=2.9",
     # Semgrep ships as a Python package; the rest of the OSS tools
-    # (trivy / trufflehog / codeql / spotbugs / findsecbugs) are
-    # binary downloads handled by bin/install-tools.sh.
+    # (trivy / trufflehog / codeql / spotbugs / findsecbugs / gitleaks)
+    # are binary downloads handled by bin/install-tools.sh. Retire.js is
+    # an npm package installed in the Docker image.
     "semgrep>=1.85",
+    # Bandit — Python-specific SAST engine. Python package like Semgrep,
+    # so it ships on PATH via pip (no binary download).
+    "bandit>=1.7",
+    # sqlmap — SQL-injection DAST engine (FEAT-037). Pure-Python, ships a
+    # `sqlmap` CLI on PATH via pip; no docker.sock needed (unlike ZAP).
+    "sqlmap>=1.8",
 ]
 
 [project.optional-dependencies]

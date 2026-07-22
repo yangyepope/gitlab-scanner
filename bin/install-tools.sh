@@ -10,12 +10,15 @@
 # Tools installed:
 #   - trivy           (CVE / IaC / secrets scanner)
 #   - trufflehog      (deep secrets scanner)
+#   - gitleaks        (secrets scanner — corroborates trufflehog)
+#   - nuclei          (bounded DAST — active template-based scanner)
+#   - retire          (retire.js — known-vulnerable JS deps; needs Node/npm)
 #   - codeql          (call-graph + security suite — ~1.2 GB)
 #   - spotbugs        (Java bytecode SAST)
 #   - findsecbugs.jar (SpotBugs security plugin)
 #
 # Skipped:
-#   - semgrep         — installed via pip (see pyproject.toml)
+#   - semgrep / bandit — installed via pip (see pyproject.toml)
 #   - jdk / maven     — installed via apt in the Dockerfile
 #                       (project's gradlew wrapper is shipped with each repo)
 #
@@ -66,6 +69,12 @@ DEPENDENCY_CHECK_VERSION="${DEPENDENCY_CHECK_VERSION:-12.2.2}"
 
 # renovate: datasource=github-releases depName=DeusData/codebase-memory-mcp
 CODEBASE_MEMORY_VERSION="${CODEBASE_MEMORY_VERSION:-0.8.1}"
+
+# renovate: datasource=github-releases depName=gitleaks/gitleaks
+GITLEAKS_VERSION="${GITLEAKS_VERSION:-8.21.2}"
+
+# renovate: datasource=github-releases depName=projectdiscovery/nuclei
+NUCLEI_VERSION="${NUCLEI_VERSION:-3.3.7}"
 
 # ── Platform detection ─────────────────────────────────────────────
 
@@ -155,6 +164,69 @@ install_trufflehog() {
     tar -xzf "${tmp}/trufflehog.tar.gz" -C "${tmp}" trufflehog
     install -m 755 "${tmp}/trufflehog" "${target}"
     rm -rf "${tmp}"
+}
+
+# ── Gitleaks ────────────────────────────────────────────────────────
+
+install_gitleaks() {
+    local target="${SCANNER_TOOLS_DIR}/bin/gitleaks"
+    if skip_if_present "${target}"; then return 0; fi
+
+    # Gitleaks asset arch is x64 / arm64 (not amd64).
+    local gl_arch
+    case "${ARCH}" in
+        amd64) gl_arch="x64" ;;
+        arm64) gl_arch="arm64" ;;
+    esac
+
+    local url="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_${OS}_${gl_arch}.tar.gz"
+    local tmp
+    tmp=$(mktemp -d)
+    download "${url}" "${tmp}/gitleaks.tar.gz"
+    tar -xzf "${tmp}/gitleaks.tar.gz" -C "${tmp}" gitleaks
+    install -m 755 "${tmp}/gitleaks" "${target}"
+    rm -rf "${tmp}"
+}
+
+# ── Retire.js (npm package — needs Node.js) ─────────────────────────
+
+install_retire() {
+    local target="${SCANNER_TOOLS_DIR}/bin/retire"
+    if skip_if_present "${target}"; then return 0; fi
+
+    if ! command -v npm >/dev/null 2>&1; then
+        echo "   WARN: npm not on PATH — skipping retire.js (RetireEngine will"
+        echo "         degrade to 'skipped' at runtime). Install Node.js to enable."
+        return 0
+    fi
+    # Install into the tools dir (self-contained prefix) and symlink the
+    # bin so it lands on PATH alongside the other downloaded tools.
+    npm install --prefix "${SCANNER_TOOLS_DIR}/retire-pkg" retire@latest >/dev/null 2>&1 \
+        || { echo "   WARN: 'npm install retire' failed — skipping"; return 0; }
+    ln -sf "${SCANNER_TOOLS_DIR}/retire-pkg/node_modules/.bin/retire" "${target}"
+}
+
+# ── Nuclei (bounded DAST — first active scanner) ────────────────────
+
+install_nuclei() {
+    local target="${SCANNER_TOOLS_DIR}/bin/nuclei"
+    if skip_if_present "${target}"; then return 0; fi
+
+    # Nuclei ships a ZIP (not tar.gz); asset arch is amd64 / arm64.
+    local url="https://github.com/projectdiscovery/nuclei/releases/download/v${NUCLEI_VERSION}/nuclei_${NUCLEI_VERSION}_${OS}_${ARCH}.zip"
+    local tmp
+    tmp=$(mktemp -d)
+    download "${url}" "${tmp}/nuclei.zip"
+    unzip -q -o "${tmp}/nuclei.zip" nuclei -d "${tmp}"
+    install -m 755 "${tmp}/nuclei" "${target}"
+    rm -rf "${tmp}"
+
+    # Best-effort: pre-fetch community templates so the first scan doesn't
+    # block on (or fail) a GitHub download at runtime. Needs network at
+    # build time; failure is non-fatal (nuclei retries at runtime, and
+    # NUCLEI_OPTIONAL keeps the engine degradable).
+    "${target}" -update-templates -disable-update-check >/dev/null 2>&1 \
+        || echo "   WARN: nuclei template pre-fetch failed (will retry at runtime)"
 }
 
 # ── CodeQL CLI + standard library ──────────────────────────────────
@@ -302,6 +374,15 @@ install_findsecbugs
 echo ">> dependency-check ${DEPENDENCY_CHECK_VERSION}"
 install_dependency_check
 
+echo ">> gitleaks ${GITLEAKS_VERSION}"
+install_gitleaks
+
+echo ">> nuclei ${NUCLEI_VERSION}"
+install_nuclei
+
+echo ">> retire.js (npm latest)"
+install_retire
+
 echo ">> codebase-memory-mcp ${CODEBASE_MEMORY_VERSION}"
 install_codebase_memory
 
@@ -309,7 +390,7 @@ cat <<EOF
 
 ✓ Done. Tools installed under ${SCANNER_TOOLS_DIR}
 
-  Binaries:  ${SCANNER_TOOLS_DIR}/bin/{trivy,trufflehog,codeql,spotbugs,dependency-check,codebase-memory-mcp}
+  Binaries:  ${SCANNER_TOOLS_DIR}/bin/{trivy,trufflehog,gitleaks,nuclei,retire,codeql,spotbugs,dependency-check,codebase-memory-mcp}
   Plugin:    ${SCANNER_TOOLS_DIR}/lib/findsecbugs-plugin.jar
 
 To use them from this shell, source the matching env file:
@@ -319,6 +400,9 @@ To use them from this shell, source the matching env file:
 Or set in your environment:
   TRIVY_BINARY=${SCANNER_TOOLS_DIR}/bin/trivy
   TRUFFLEHOG_BINARY=${SCANNER_TOOLS_DIR}/bin/trufflehog
+  GITLEAKS_BINARY=${SCANNER_TOOLS_DIR}/bin/gitleaks
+  NUCLEI_BINARY=${SCANNER_TOOLS_DIR}/bin/nuclei
+  RETIRE_BINARY=${SCANNER_TOOLS_DIR}/bin/retire
   CODEQL_BINARY=${SCANNER_TOOLS_DIR}/bin/codeql
   SPOTBUGS_BINARY=${SCANNER_TOOLS_DIR}/bin/spotbugs
   SPOTBUGS_FINDSECBUGS_JAR=${SCANNER_TOOLS_DIR}/lib/findsecbugs-plugin.jar

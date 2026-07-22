@@ -16,7 +16,7 @@ from app.db import (
 )
 from app.db.models import InterfaceRiskRunRow
 from app.services.risk import InterfaceRiskClassifier, RiskClassification
-from app.services.risk.classifier import PROMPT_VERSION
+from app.services.risk.classifier import CLASSIFY_VERSION
 
 
 @pytest_asyncio.fixture
@@ -97,6 +97,46 @@ async def test_risk_phase_writes_four_columns(
     assert rows["/api/items"].risk_level == "P2"
 
 
+async def test_risk_phase_skips_human_locked(
+    session: AsyncSession, tmp_path: Path
+) -> None:
+    """FEAT-022: an interface an operator locked is excluded from
+    classification so the AI can't clobber the human judgement."""
+    await _seed(session)
+    # Operator locked the payment endpoint with a hand-set risk_level.
+    pay = (await session.scalars(
+        select(ServiceInterfaceRow).where(
+            ServiceInterfaceRow.path == "/api/pay/charge"
+        )
+    )).one()
+    pay.human_locked = True
+    pay.risk_level = "P1"          # deliberately different from the stub's P0
+    await session.commit()
+
+    clf = InterfaceRiskClassifier(
+        classifier=_StubRiskClassifier(), provider=_StubProvider(),
+    )
+    report = await clf.classify(
+        session, service_name="svc", sha="sha-1", code_root=tmp_path,
+    )
+    await session.commit()
+
+    assert report.total == 2
+    assert report.classified == 1          # only the unlocked one ran
+    assert report.skipped_resume == 1
+
+    rows = {
+        r.path: r for r in (await session.scalars(
+            select(ServiceInterfaceRow).where(
+                ServiceInterfaceRow.service_name == "svc"
+            )
+        )).all()
+    }
+    # Locked row kept the human value, NOT the stub's P0.
+    assert rows["/api/pay/charge"].risk_level == "P1"
+    assert rows["/api/items"].risk_level == "P2"
+
+
 async def test_risk_phase_resume_skips_done(
     session: AsyncSession, tmp_path: Path
 ) -> None:
@@ -114,10 +154,36 @@ async def test_risk_phase_resume_skips_done(
         select(InterfaceRiskRunRow).where(InterfaceRiskRunRow.service_name == "svc")
     )).all()
     assert len(runs) == 2
-    assert all(r.prompt_version == PROMPT_VERSION for r in runs)
+    assert all(r.prompt_version == CLASSIFY_VERSION for r in runs)
 
     # Second run skips everything (same sha + prompt_version).
     r2 = await clf.classify(session, service_name="svc", sha="sha-1", code_root=tmp_path)
     await session.commit()
     assert r2.classified == 0
     assert r2.skipped_resume == 2
+
+
+def test_classify_version_folds_in_logic_fingerprint() -> None:
+    """CLASSIFY_VERSION must embed a fingerprint of the classification logic
+    (prefilter regexes + prompt), so a rule change invalidates stale
+    (service, sha) resume rows and forces a re-judge (FIX-007). Guards against
+    reverting to a bare, logic-agnostic version string."""
+    from app.services.risk import classifier as clf_mod
+
+    assert clf_mod.CLASSIFY_VERSION.startswith(clf_mod.PROMPT_VERSION + "+")
+    base, fp = clf_mod.CLASSIFY_VERSION.split("+", 1)
+    assert len(fp) >= 6  # non-trivial fingerprint
+
+    # Recomputing with a mutated prefilter rule yields a DIFFERENT version.
+    import hashlib
+    mutated = hashlib.sha256(
+        "\x1f".join([
+            clf_mod.PROMPT_VERSION,
+            clf_mod._ERROR_HANDLER_RE.pattern + "MUTATED",
+            clf_mod._ERROR_PATH_RE.pattern,
+            clf_mod._INFRA_PATH_RE.pattern,
+            clf_mod._ESCALATE_RE.pattern,
+            clf_mod._SYSTEM_PROMPT,
+        ]).encode("utf-8")
+    ).hexdigest()[:8]
+    assert mutated != fp, "rule change must change the fingerprint"

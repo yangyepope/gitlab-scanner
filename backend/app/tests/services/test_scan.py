@@ -327,7 +327,7 @@ async def test_real_scanner_runs_risk_phase_and_writes_columns(
         def __init__(self):
             pass
 
-        async def classify(self, session, *, service_name, sha, code_root):
+        async def classify(self, session, *, service_name, sha, code_root, **_kw):
             from app.services.risk.classify import RiskReport
             from app.services.risk.writer import write_risk_classification
             from app.services.scan_resume import record_risk_classification_attempt
@@ -451,9 +451,17 @@ class _StubEngine:
     """In-memory scan engine that returns canned findings."""
 
     def __init__(self, findings: list[FindingInput], status: str = "ok",
-                 engine_name: str | None = None):
+                 engine_name: str | None = None,
+                 input_tokens: int | None = None,
+                 output_tokens: int | None = None,
+                 model: str | None = None,
+                 persisted: bool = False):
         self._findings = findings
         self._status = status
+        self._input_tokens = input_tokens
+        self._output_tokens = output_tokens
+        self._model = model
+        self._persisted = persisted
         self.calls: list[tuple[Path, str]] = []
         # Resume layer dedups engines by name; tests that wire multiple
         # _StubEngine instances need distinct ids or the second one is
@@ -462,7 +470,13 @@ class _StubEngine:
 
     async def scan(self, code_root: Path, *, service_name: str, **_kw) -> ScanResult:
         self.calls.append((code_root, service_name))
-        return ScanResult(status=self._status, findings=self._findings)
+        return ScanResult(
+            status=self._status, findings=self._findings,
+            input_tokens=self._input_tokens,
+            output_tokens=self._output_tokens,
+            model=self._model,
+            persisted=self._persisted,
+        )
 
 
 def _make_finding(
@@ -685,3 +699,181 @@ async def test_scan_verdict_written_to_finding_verdicts(
         # raw_output must NOT carry the legacy verifier blob anymore.
         f_row = (await session.scalars(select(FindingRow))).one()
         assert not (isinstance(f_row.raw_output, dict) and "verifier" in f_row.raw_output)
+
+
+async def test_scan_records_engine_cost_and_timing(
+    tmp_path: Path, session_factory
+) -> None:
+    """Each engine gets a scan_engine_runs row with elapsed + token usage."""
+    from app.db.models import ScanEngineRunRow
+
+    _populate_service_source(tmp_path)
+    stub = _StubEngine(
+        [_make_finding(line=13)],
+        engine_name="ai_sonnet",
+        input_tokens=1500, output_tokens=300, model="claude-sonnet",
+    )
+    scanner = RealScanner(
+        source=FakeSource(tmp_path),
+        session_factory=session_factory,
+        engines=[stub],
+    )
+    await scanner(_make_service_change(service_name="demo", sha="sha-1"))
+
+    async with session_factory() as session:
+        rows = (await session.scalars(select(ScanEngineRunRow))).all()
+        by_engine = {r.engine_name: r for r in rows}
+        assert "ai_sonnet" in by_engine
+        row = by_engine["ai_sonnet"]
+        assert row.input_tokens == 1500
+        assert row.output_tokens == 300
+        assert row.model == "claude-sonnet"
+        assert row.findings_count == 1
+        assert row.status == "ok"
+        assert row.elapsed_seconds >= 0.0
+
+
+async def test_persisted_engine_skips_realscanner_repersist(
+    tmp_path: Path, session_factory
+) -> None:
+    """FIX-011: an engine that reports persisted=True (AIEngine's checkpoint
+    already wrote findings+verdict+attribution) must NOT be re-persisted by
+    RealScanner — otherwise the scan verdict would be double-written. The
+    stub here self-claims persisted but writes nothing, so a correct skip
+    leaves zero FindingRows while the per-engine cost row still counts them.
+    """
+    from app.db.models import ScanEngineRunRow
+
+    _populate_service_source(tmp_path)
+    stub = _StubEngine(
+        [_make_finding(line=13)],
+        engine_name="ai_sonnet",
+        persisted=True,
+    )
+    scanner = RealScanner(
+        source=FakeSource(tmp_path),
+        session_factory=session_factory,
+        engines=[stub],
+    )
+    await scanner(_make_service_change(service_name="demo", sha="sha-1"))
+
+    async with session_factory() as session:
+        # RealScanner skipped its persist block → no rows written by it.
+        findings = (await session.scalars(select(FindingRow))).all()
+        assert findings == []
+        # But the engine's cost/count row is still recorded from
+        # len(result.findings) — reporting stays correct.
+        rows = (await session.scalars(select(ScanEngineRunRow))).all()
+        by_engine = {r.engine_name: r for r in rows}
+        assert by_engine["ai_sonnet"].findings_count == 1
+
+
+class _FailingSource:
+    """fetch_service raises — simulates a fatal source-fetch error (e.g. the
+    GitLab 404 when project_id can't be resolved)."""
+
+    async def fetch_service(self, sc: ServiceChange) -> Path:
+        raise RuntimeError("boom: cannot fetch source")
+
+
+async def test_scan_failure_marks_run_failed_not_left_running(
+    tmp_path: Path, session_factory
+) -> None:
+    """A fatal error mid-scan must close the scan_runs row as 'failed'
+    (preserving current_stage so the console shows where it died) — NOT leave
+    it 'running' until the 30-min heartbeat sweeper flips it to 'timed_out'.
+    Regression for the 'stuck on 拉取源码' report (FIX-006)."""
+    from app.db import ScanRunRow
+
+    scanner = RealScanner(
+        source=_FailingSource(),
+        session_factory=session_factory,
+        engines=[],
+    )
+    with pytest.raises(RuntimeError):
+        await scanner(_make_service_change(service_name="demo", sha="fail-1"))
+
+    async with session_factory() as session:
+        run = (await session.scalars(
+            select(ScanRunRow).where(ScanRunRow.service_name == "demo")
+        )).one()
+    assert run.status == "failed", "failed scan must not stay 'running'"
+    assert run.finished_at is not None
+    # current_stage preserved → console shows the scan died at source fetch
+    assert run.current_stage == "source_fetch"
+
+
+async def test_real_scanner_writes_system_profile(
+    tmp_path: Path, session_factory
+) -> None:
+    """The system_profile stage runs at scan end: writes a profile row +
+    a `system_profile` pseudo-engine cost row."""
+    from app.db.models import ScanEngineRunRow, ServiceSystemProfileRow
+    from app.services.profiling import ProfileResult
+
+    _populate_service_source(tmp_path)
+
+    class _StubProfileBuilder:
+        async def build(self, session, *, service_name, sha, project, code_root, **_kw):
+            return ProfileResult(
+                framework={"framework": "Stub"},
+                surface={"total_endpoints": 2},
+                flow={"key_flows": []},
+                risks={"open_total": 0},
+                narrative="stub profile",
+                generator_version="v1+test",
+                model="m", input_tokens=3, output_tokens=1,
+            )
+
+    scanner = RealScanner(
+        source=FakeSource(tmp_path),
+        session_factory=session_factory,
+        engines=[],
+        profile_builder=_StubProfileBuilder(),
+    )
+    await scanner(_make_service_change(service_name="demo", sha="sha-1"))
+
+    async with session_factory() as session:
+        prof = (await session.scalars(
+            select(ServiceSystemProfileRow).where(
+                ServiceSystemProfileRow.service_name == "demo"
+            )
+        )).one()
+        assert prof.sha == "sha-1"
+        assert prof.narrative == "stub profile"
+        assert prof.framework == {"framework": "Stub"}
+
+        cost = (await session.scalars(
+            select(ScanEngineRunRow).where(
+                ScanEngineRunRow.engine_name == "system_profile"
+            )
+        )).all()
+        assert len(cost) == 1
+        assert cost[0].input_tokens == 3
+
+
+async def test_real_scanner_system_profile_failure_does_not_abort(
+    tmp_path: Path, session_factory
+) -> None:
+    """A profile builder error is soft — the scan still completes."""
+    from app.db import ScanRunRow
+
+    _populate_service_source(tmp_path)
+
+    class _BoomBuilder:
+        async def build(self, *a, **k):
+            raise OSError("disk gone")
+
+    scanner = RealScanner(
+        source=FakeSource(tmp_path),
+        session_factory=session_factory,
+        engines=[],
+        profile_builder=_BoomBuilder(),
+    )
+    await scanner(_make_service_change(service_name="demo", sha="sha-1"))
+
+    async with session_factory() as session:
+        run = (await session.scalars(
+            select(ScanRunRow).where(ScanRunRow.service_name == "demo")
+        )).one()
+    assert run.status == "completed"  # soft-fail: profile error didn't abort

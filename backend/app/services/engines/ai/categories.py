@@ -43,6 +43,14 @@ class HuntCategory:
     d3fend_techniques: tuple[str, ...] = ()       # D3F:* IDs
     skill_keywords: tuple[str, ...] = ()          # matched against skill.tags
 
+    # Reference-rule mapping (was rules.registry.CATEGORY_TO_QUERIES). Empty
+    # tuples mean "look me up by name in CATEGORY_TO_QUERIES" (back-compat for
+    # code-defined categories); DB-loaded categories carry their own mapping
+    # so it's editable. Consumed by AIEngine._get_rules_block.
+    owasp_refs: tuple[str, ...] = ()              # e.g. "API01:2023"
+    cwes: tuple[str, ...] = ()                    # e.g. "CWE-639"
+    asvs_chapters: tuple[str, ...] = ()           # e.g. "V8"
+
 
 # ── Shared prompt boilerplate ────────────────────────────────────────
 

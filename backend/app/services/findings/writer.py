@@ -19,7 +19,12 @@ from typing import Literal
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import FindingInterfaceLinkRow, FindingRow, FindingVerdictRow
+from app.db.models import (
+    FindingInterfaceLinkRow,
+    FindingRow,
+    FindingScanRunRow,
+    FindingVerdictRow,
+)
 
 
 # ── dedup key ────────────────────────────────────────────────────────
@@ -52,6 +57,10 @@ class FindingInput:
     engine: str
     rule_id: str
     severity: str
+    # Multi-project scoping (FEAT-025). Set by RealScanner/AIEngine from the
+    # ServiceChange's service.project; folded into dedup_key so two projects
+    # with a same-named service never collide on one finding row.
+    project: str = "default"
     file_path: str | None = None
     line_number: int | None = None
     message: str | None = None
@@ -99,6 +108,7 @@ def compute_dedup_key(f: FindingInput) -> str:
     pre-computed string.
     """
     return "|".join([
+        f.project,
         f.service_name,
         f.engine,
         f.rule_id,
@@ -123,6 +133,7 @@ async def upsert_finding(
     *,
     finding: FindingInput,
     sha: str,
+    scan_run_id: int | None = None,
     now: datetime | None = None,
 ) -> UpsertOutcome:
     """Insert a new finding or refresh an existing one's `last_seen_*`.
@@ -130,6 +141,7 @@ async def upsert_finding(
     Updating an existing row:
       - last_seen_at = now
       - last_seen_sha = sha
+      - last_seen_scan_run_id = scan_run_id(本次扫描的 run,支撑「最近 N 次」过滤)
       - severity / message / raw_output refreshed (engines may improve them)
       - status / closed_reason / verdict UNCHANGED — lifecycle is sticky
 
@@ -151,6 +163,7 @@ async def upsert_finding(
         row = FindingRow(
             dedup_key=key,
             service_name=finding.service_name,
+            project=finding.project,
             engine=finding.engine,
             rule_id=finding.rule_id,
             severity=finding.severity,
@@ -164,22 +177,64 @@ async def upsert_finding(
             last_seen_at=now,
             first_seen_sha=sha,
             last_seen_sha=sha,
+            last_seen_scan_run_id=scan_run_id,
             status="open",
         )
         session.add(row)
         await session.flush()
+        # 登记本次扫描的观测(支撑「按扫描次数看真实产出」)
+        await _record_observation(
+            session, finding_id=row.id, scan_run_id=scan_run_id, now=now)
         return UpsertOutcome(finding_id=row.id, inserted=True)
 
     # Refresh source-extracted fields. Lifecycle untouched.
     existing.last_seen_at = now
     existing.last_seen_sha = sha
+    # 只有本次扫描确实在 scan_run 上下文里才刷新(离线/无 run 场景保留旧值)
+    if scan_run_id is not None:
+        existing.last_seen_scan_run_id = scan_run_id
     existing.severity = finding.severity
     existing.message = finding.message
     existing.cwe_id = cwe
     existing.cve_id = finding.cve_id
     existing.raw_output = finding.raw_output
     await session.flush()
+    # 已存在的 finding 本次又被扫到,同样登记一次观测
+    await _record_observation(
+        session, finding_id=existing.id, scan_run_id=scan_run_id, now=now)
     return UpsertOutcome(finding_id=existing.id, inserted=False)
+
+
+async def _record_observation(
+    session: AsyncSession,
+    *,
+    finding_id: int,
+    scan_run_id: int | None,
+    now: datetime,
+) -> None:
+    """登记「该 finding 在本次 scan_run 被观测到」。仅当 scan_run_id 存在时生效。
+
+    幂等:同一 (finding, scan_run) 只记一行(多引擎命中同一指纹也只记一次),
+    与 upsert 的 last_seen 刷新互补 —— last_seen 只保留最后一次,本表记每一次,
+    从而能精确回答「第 N 次扫描产出了哪些 finding」。select-then-insert 与
+    link_finding_to_interface 同惯例(唯一约束 uq_finding_scan_run 兜底)。
+    """
+    if scan_run_id is None:
+        return
+    existing = (await session.scalars(
+        select(FindingScanRunRow).where(
+            FindingScanRunRow.finding_id == finding_id,
+            FindingScanRunRow.scan_run_id == scan_run_id,
+        )
+    )).first()
+    if existing is not None:
+        return
+    session.add(FindingScanRunRow(
+        finding_id=finding_id,
+        scan_run_id=scan_run_id,
+        observed_at=now,
+    ))
+    await session.flush()
 
 
 # ── verdict ──────────────────────────────────────────────────────────

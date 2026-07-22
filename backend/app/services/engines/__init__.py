@@ -30,6 +30,10 @@ from .ai import (
     CompletionResult,
     HuntCategory,
 )
+from .bandit import (
+    ENGINE_NAME as BANDIT_ENGINE_NAME,
+    BanditEngine,
+)
 from .codeql import (
     ENGINE_NAME as CODEQL_ENGINE_NAME,
     CodeQLEngine,
@@ -39,7 +43,15 @@ from .dependency_check import (
     ENGINE_NAME as DEPENDENCY_CHECK_ENGINE_NAME,
     DependencyCheckEngine,
 )
+from .gitleaks import (
+    ENGINE_NAME as GITLEAKS_ENGINE_NAME,
+    GitleaksEngine,
+)
 from .java_build import JavaBuildRunner
+from .retire import (
+    ENGINE_NAME as RETIRE_ENGINE_NAME,
+    RetireEngine,
+)
 from .semgrep import (
     ENGINE_NAME as SEMGREP_ENGINE_NAME,
     SemgrepEngine,
@@ -62,14 +74,20 @@ __all__ = [
     "AIClient",
     "AIEngine",
     "AnthropicAIClient",
+    "BANDIT_ENGINE_NAME",
+    "BanditEngine",
     "CODEQL_ENGINE_NAME",
     "CodeQLDatabaseBuilder",
     "CodeQLEngine",
     "CompletionResult",
     "DEPENDENCY_CHECK_ENGINE_NAME",
     "DependencyCheckEngine",
+    "GITLEAKS_ENGINE_NAME",
+    "GitleaksEngine",
     "HuntCategory",
     "JavaBuildRunner",
+    "RETIRE_ENGINE_NAME",
+    "RetireEngine",
     "RunnerResult",
     "SEMGREP_ENGINE_NAME",
     "SPOTBUGS_ENGINE_NAME",

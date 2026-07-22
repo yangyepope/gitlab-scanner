@@ -70,6 +70,8 @@ class CodeQLEngine:
       - optional:   if True, missing codeql binary → 'skipped', not error
     """
 
+    engine_name = ENGINE_NAME   # unified identity (findings.engine == scan_engine_runs)
+
     def __init__(
         self,
         *,

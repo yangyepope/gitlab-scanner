@@ -37,6 +37,23 @@ class CompletionResult:
     text: str
     failed: bool = False
     failure_reason: str | None = None
+    # LLM cost observability (D4): token usage from the API response, when
+    # the backend reports it. None for the CLI client / on failure.
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    model: str | None = None
+
+
+def _log_usage(model: str | None, in_tok: int | None, out_tok: int | None) -> None:
+    """Structured per-call token log — the D4 observability signal. Grep
+    `llm.usage` to sum cost per scan; a queryable aggregate is a follow-up."""
+    if in_tok is None and out_tok is None:
+        return
+    logger.info(
+        "llm.usage model=%s input_tokens=%s output_tokens=%s",
+        model or "?", in_tok if in_tok is not None else "?",
+        out_tok if out_tok is not None else "?",
+    )
 
 
 class AIClient(Protocol):
@@ -186,7 +203,14 @@ class AnthropicAIClient:
                 text="", failed=True,
                 failure_reason=f"Malformed envelope: {exc}",
             )
-        return CompletionResult(text=text.strip())
+        usage = body.get("usage") or {}
+        in_tok, out_tok = usage.get("input_tokens"), usage.get("output_tokens")
+        mdl = body.get("model") or (model or self._model)
+        _log_usage(mdl, in_tok, out_tok)
+        return CompletionResult(
+            text=text.strip(),
+            input_tokens=in_tok, output_tokens=out_tok, model=mdl,
+        )
 
 
 class OpenAICompatibleAIClient:
@@ -275,7 +299,14 @@ class OpenAICompatibleAIClient:
                 text="", failed=True,
                 failure_reason=f"Malformed envelope: {exc}",
             )
-        return CompletionResult(text=content.strip())
+        usage = body.get("usage") or {}
+        in_tok, out_tok = usage.get("prompt_tokens"), usage.get("completion_tokens")
+        mdl = body.get("model") or (model or self._model)
+        _log_usage(mdl, in_tok, out_tok)
+        return CompletionResult(
+            text=content.strip(),
+            input_tokens=in_tok, output_tokens=out_tok, model=mdl,
+        )
 
 
 class ClaudeCliAIClient:
@@ -415,7 +446,31 @@ class ClaudeCliAIClient:
                 text="", failed=True,
                 failure_reason=f"claude CLI envelope missing string `result` field: {envelope!r}",
             )
-        return CompletionResult(text=result_text.strip())
+        # `claude --output-format json` reports token usage + the model it
+        # ran, same signal the HTTP backends expose. Extract defensively —
+        # the envelope shape can vary across CLI versions.
+        #
+        # IMPORTANT (FEAT-023): the CLI splits input across `input_tokens`
+        # (uncached, often just a handful) + `cache_creation_input_tokens` +
+        # `cache_read_input_tokens`. Reading only `input_tokens` under-reports
+        # the prompt size by ~1000x (we saw input=2 for an 8000-token prompt).
+        # Sum all three for the true prompt-token volume.
+        usage = envelope.get("usage")
+        in_tok = out_tok = None
+        if isinstance(usage, dict):
+            base = usage.get("input_tokens") or 0
+            cache_create = usage.get("cache_creation_input_tokens") or 0
+            cache_read = usage.get("cache_read_input_tokens") or 0
+            in_tok = base + cache_create + cache_read
+            out_tok = usage.get("output_tokens")
+        model_used = envelope.get("model") or self._model
+        _log_usage(model_used, in_tok, out_tok)
+        return CompletionResult(
+            text=result_text.strip(),
+            input_tokens=in_tok,
+            output_tokens=out_tok,
+            model=model_used,
+        )
 
 
 # ── JSON extraction helper (shared) ──────────────────────────────────

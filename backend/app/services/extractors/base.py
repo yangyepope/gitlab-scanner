@@ -78,6 +78,43 @@ class ExtractedFeignInterface(BaseModel):
     methods: list[ExtractedFeignMethod] = []
 
 
+class ExtractedOutboundCall(BaseModel):
+    """One outbound HTTP/RPC call SITE found in a service's own code.
+
+    Distinct from ExtractedFeignInterface (which is the *contract* — "A
+    publishes a client to B"): this is an actual invocation the service
+    makes, from which the cross-service topology is computed.
+
+    Fields:
+      kind          how the call was made — "feign" (a @FeignClient method
+                    invocation) or a raw HTTP client
+                    ("resttemplate" / "webclient").
+      target_host   for feign: the Feign target service id (e.g. "tap");
+                    for raw HTTP: the host parsed from the URL
+                    (e.g. "authz-svc"), or None if unresolved.
+      target_path   the request path (e.g. "/tenant/enable/list").
+      http_method   GET/POST/... inferred from the client method / verb.
+      raw_url       original URL string as written (raw HTTP only).
+      resolution    "literal" (concrete), "variable" (${...}/interpolated),
+                    "unresolved" (computed / could not parse).
+      confidence    high (feign, explicit target) / medium / low.
+      file_path     path relative to the code root.
+      line_number   1-indexed line of the call site.
+      caller_method best-effort enclosing method name.
+    """
+
+    kind: Literal["feign", "resttemplate", "webclient"]
+    target_host: str | None = None
+    target_path: str | None = None
+    http_method: str | None = None
+    raw_url: str | None = None
+    resolution: Literal["literal", "variable", "unresolved"] = "unresolved"
+    confidence: Literal["high", "medium", "low"] = "medium"
+    file_path: str | None = None
+    line_number: int | None = None
+    caller_method: str | None = None
+
+
 class Extractor(Protocol):
     """Protocol every per-language/framework inbound extractor implements."""
 

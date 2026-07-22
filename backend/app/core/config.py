@@ -37,13 +37,21 @@ class Settings(BaseSettings):
     SCANNER_ADMIN_TOKEN: str | None = None
 
     # ── GitLab API (outbound from scanner) ────────────────────────
-    # Group Access Token with read_api + read_repository scope.
+    # Group Access Token. read_api + read_repository is enough for scanning
+    # and group discovery; creating webhooks (group import, FEAT-030) also
+    # needs the `api` (write) scope.
     GITLAB_URL: str = "https://gitlab.com"
     GITLAB_ACCESS_TOKEN: str | None = None
     # Group to enumerate when GitLab Search API (Elasticsearch) is not
     # available — used by artifact_discovery to find a missing SNAPSHOT's
     # producer repo. Leave empty to skip enumeration fallback.
     GITLAB_DISCOVERY_GROUP: str | None = None
+
+    # Public base URL of THIS scanner as reachable from GitLab, e.g.
+    # "https://scanner.example.com". Group import (FEAT-030) points created
+    # webhooks at f"{SCANNER_PUBLIC_URL}{API_PREFIX}/webhook". If unset,
+    # import/sync still register services but SKIP webhook creation.
+    SCANNER_PUBLIC_URL: str | None = None
 
     # ── Manifest ─────────────────────────────────────────────────
     # Path to the YAML manifest describing service groups.
@@ -78,6 +86,35 @@ class Settings(BaseSettings):
 
     # Minimum free disk percentage required before pulling. Below this → refuse.
     DISK_FREE_MIN_PCT: float = Field(default=10.0, ge=0.0, le=100.0)
+
+    # ── Scan scheduling (coordinator) ────────────────────────────
+    # How many services may scan at the same time. The ScanCoordinator gates
+    # every scan dispatch (webhook fan-out, admin trigger, group scheduler)
+    # through this cap; extra services queue until a slot frees. Default 1 =
+    # strictly one service scanned at a time (easiest to reason about / watch
+    # from the console). Read live on each dispatch / slot release, so a
+    # console change applies to still-queued services without a restart.
+    MAX_CONCURRENT_SCANS: int = Field(default=1, ge=1, le=32)
+
+    # ── Scan run heartbeat / stale sweep (FEAT-010) ──────────────
+    # A per-scan task refreshes scan_runs.last_heartbeat this often so a
+    # live-but-slow scan isn't mistaken for a dead one.
+    SCAN_HEARTBEAT_INTERVAL_SECONDS: int = Field(default=60, ge=5)
+    # A running row whose heartbeat (or started_at, if never beaten) is older
+    # than this is swept to status='timed_out'. Must comfortably exceed the
+    # longest blocking section between beats (sync extractors occupy the loop),
+    # so default is generous (30 min).
+    SCAN_HEARTBEAT_TIMEOUT_SECONDS: int = Field(default=1800, ge=60)
+    # How often the background sweeper scans for stale running rows.
+    SCAN_STALE_SWEEP_INTERVAL_SECONDS: int = Field(default=120, ge=10)
+    # Master switch for the background sweeper (disable in tests / one-shots).
+    SCAN_STALE_SWEEP_ENABLED: bool = True
+    # On startup, any scan_runs still 'running' are orphans from a crash/restart.
+    # They're always reconciled to 'interrupted' immediately (no 30-min blind
+    # window); when this is True they're also re-dispatched to resume from their
+    # checkpoints (ai_plan_runs / interface_risk_runs) so a restart mid-scan
+    # continues instead of silently dropping the scan (FIX-009).
+    SCAN_RESUME_ON_STARTUP: bool = True
 
     # ── Database ─────────────────────────────────────────────────
     # SQLAlchemy async URL. Examples:
@@ -122,6 +159,16 @@ class Settings(BaseSettings):
     RISK_CLASSIFIER_CONCURRENCY: int = Field(default=4, ge=1, le=32)
     RISK_CLASSIFIER_MAX_CODE_CHARS: int = Field(default=8000, ge=1000)
 
+    # ── System profile (系统画像 / FEAT) ──────────────────────────────
+    # A per-service system-level view synthesized at the end of a scan:
+    # framework/tech-stack (derived), tech flow, attack-surface aggregate
+    # (references service_interfaces), risk aggregate (references findings),
+    # plus an AI narrative. One AI synthesis call per scan; disable to skip.
+    SYSTEM_PROFILE_ENABLED: bool = True
+    # Empty → fall back to AI_ENGINE_MODEL (the main scan model). Override to
+    # a cheaper/stronger model independently of the scan engine.
+    SYSTEM_PROFILE_MODEL: str = ""
+
     # ── LLM-assisted interface extraction gap-fill (task: D) ──────────
     # Regex extractors stay the precise fast path; this opt-in pass runs an
     # LLM over only the "suspicious gap" files (controllers where regex
@@ -140,6 +187,10 @@ class Settings(BaseSettings):
     # recall; total scan time stays under 10s/service.
     SEMGREP_RULES: list[str] = Field(default_factory=lambda: ["p/default"])
 
+    # Path/name of the semgrep executable (on PATH by default; the Docker
+    # image bakes it in). Override when it lives at a non-standard location.
+    SEMGREP_BINARY: str = "semgrep"
+
     # Per-scan timeout (seconds). Semgrep on a service-sized repo usually
     # finishes in <60s; 300s gives ample headroom for large monorepo modules.
     SEMGREP_TIMEOUT_SECONDS: int = Field(default=300, ge=10)
@@ -152,6 +203,8 @@ class Settings(BaseSettings):
     # Trivy `fs` mode scans dependencies (CVE), Dockerfiles (IaC misconfig),
     # and source files (secrets). One subprocess, three engines of coverage.
     TRIVY_SCANNERS: list[str] = Field(default_factory=lambda: ["vuln", "misconfig", "secret"])
+    # Path/name of the trivy executable (on PATH by default).
+    TRIVY_BINARY: str = "trivy"
     TRIVY_TIMEOUT_SECONDS: int = Field(default=600, ge=10)   # CVE DB pulls can be slow
     TRIVY_OPTIONAL: bool = True
     # Severity filter; pass values Trivy understands: UNKNOWN/LOW/MEDIUM/HIGH/CRITICAL.
@@ -300,6 +353,103 @@ class Settings(BaseSettings):
     DEPENDENCY_CHECK_TIMEOUT_SECONDS: int = Field(default=1800, ge=60)
     DEPENDENCY_CHECK_OPTIONAL:        bool = True
 
+    # ── Bandit (Python-specific SAST) ─────────────────────────────
+    # Python security linter (AST-based). Ships as a pyproject dep, so the
+    # binary is on PATH — no download. Complements Semgrep's generic pack
+    # with dedicated Python B-code checks + CWE tags; corroboration
+    # (ADR-0016) groups overlapping HIGH hits. Auto-skips on non-Python repos.
+    BANDIT_BINARY:            str = "bandit"
+    BANDIT_TIMEOUT_SECONDS:   int = Field(default=300, ge=10)
+    BANDIT_OPTIONAL:          bool = True
+
+    # ── Retire.js (known-vulnerable JS/Node dependencies) ─────────
+    # Detects front-end libs + npm deps with public CVEs, incl. *vendored*
+    # JS files (a committed old jquery.min.js) that lockfile scanners miss.
+    # npm package → requires Node.js on PATH; auto-skips when absent or on
+    # repos with no JS. Corroborates Trivy / Dependency-Check on CVE.
+    RETIRE_BINARY:            str = "retire"
+    RETIRE_TIMEOUT_SECONDS:   int = Field(default=300, ge=10)
+    RETIRE_OPTIONAL:          bool = True
+
+    # ── Gitleaks (secrets — corroborates Trufflehog) ──────────────
+    # Different rule engine than Trufflehog (regex + entropy vs 800+
+    # detectors); running both and grouping agreements on file:line +
+    # CWE-798 (ADR-0016) lowers each tool's individual false-negative rate.
+    # Directory mode (--no-git): SourceFetcher pulls archive.tar.gz, no .git/.
+    GITLEAKS_BINARY:          str = "gitleaks"
+    GITLEAKS_TIMEOUT_SECONDS: int = Field(default=600, ge=10)
+    GITLEAKS_OPTIONAL:        bool = True
+
+    # ── DAST authorization (FEAT-033 / DISC-005 线二) ──────────────
+    # Active DAST engines (nuclei/ZAP/sqlmap/...) send real attack payloads
+    # at a running target — a fundamentally different risk profile than the
+    # passive SAST engines above. Both knobs are per-project overridable
+    # (project_config_store.PER_PROJECT_KEYS); the effective values gate the
+    # single entry point `dast.scope.resolve_dast_target`.
+    #
+    # Master switch. Default OFF: no project runs DAST until explicitly
+    # opted in. A missing/false value means the scope gate refuses every
+    # target, so a fresh install can never accidentally attack anything.
+    DAST_ENABLED: bool = False
+    # Host allowlist. A service's dast_target_url is scanned ONLY if its host
+    # matches an entry here. Entries are exact hosts ("staging.acme.internal")
+    # or a single leading-wildcard suffix ("*.staging.acme.internal"). Empty
+    # list → nothing is in scope even when DAST_ENABLED is true (fail-closed).
+    DAST_SCOPE_ALLOWLIST: list[str] = Field(default_factory=list)
+
+    # ── Nuclei (first bounded DAST engine, FEAT-034) ──────────────
+    # Single Go binary (installed by bin/install-tools.sh like trivy/gitleaks;
+    # no Docker-in-Docker). Runs only against a target authorized by the DAST
+    # scope gate. Optional → missing binary degrades to skipped.
+    NUCLEI_BINARY:            str = "nuclei"
+    NUCLEI_TIMEOUT_SECONDS:   int = Field(default=1800, ge=10)
+    NUCLEI_OPTIONAL:          bool = True
+    # Comma-separated nuclei severities to run (empty = all). Default skips
+    # the noisy `info` tier; widen via /admin/config when needed.
+    NUCLEI_SEVERITY:          str = "critical,high,medium,low"
+    # Optional templates dir. Empty → nuclei uses its default template path
+    # (baked into the image at build time by install-tools.sh).
+    NUCLEI_TEMPLATES_DIR:     str = ""
+
+    # ── Containerized DAST engines (docker.sock, FEAT-036) ────────
+    # Heavy DAST tools (ZAP/sqlmap) run as sibling containers via the
+    # mounted docker.sock rather than as in-image binaries. The scanner
+    # needs the docker CLI + docker group access (see docker-compose.yml).
+    DAST_DOCKER_BINARY:       str = "docker"
+    # Docker network for the DAST container. Empty = docker default bridge.
+    # Set to the compose network (e.g. "gitlab-scanner_default") so the
+    # container can reach an internal target by service name.
+    DAST_DOCKER_NETWORK:      str = ""
+    # Named docker volume shared between scanner and DAST containers so the
+    # tool can write its report where the scanner can read it (sibling
+    # containers can't bind-mount each other's filesystems). Mounted in the
+    # scanner at DAST_WORK_DIR and in the DAST container at the tool's workdir.
+    DAST_WORK_VOLUME:         str = "gitlab-scanner_dast-work"
+    # Scanner-side mount point of DAST_WORK_VOLUME — where the scanner reads
+    # tool reports written by the sibling container.
+    DAST_WORK_DIR:            str = "/var/cache/dast"
+
+    # ── OWASP ZAP (containerized DAST) ────────────────────────────
+    ZAP_IMAGE:                str = "ghcr.io/zaproxy/zaproxy:stable"
+    # baseline = spider + passive rules (safe); full = adds active attack
+    # rules. Default baseline; operators opt into full per environment.
+    ZAP_MODE:                 str = "baseline"
+    ZAP_TIMEOUT_SECONDS:      int = Field(default=1800, ge=10)
+    ZAP_OPTIONAL:             bool = True
+
+    # ── sqlmap (SQL-injection DAST) ───────────────────────────────
+    # Pure-Python tool (pip dep like bandit/nuclei-direct), so it runs as an
+    # in-image binary — no docker.sock. Targeted active injection testing;
+    # only runs against a scope-authorized target. Optional → degrade skipped.
+    SQLMAP_BINARY:            str = "sqlmap"
+    SQLMAP_TIMEOUT_SECONDS:   int = Field(default=1800, ge=10)
+    SQLMAP_OPTIONAL:          bool = True
+    # Crawl depth for endpoint discovery (0 = only the given URL). level/risk
+    # are sqlmap's test breadth/aggressiveness (1-5 / 1-3).
+    SQLMAP_CRAWL_DEPTH:       int = Field(default=2, ge=0, le=10)
+    SQLMAP_LEVEL:             int = Field(default=1, ge=1, le=5)
+    SQLMAP_RISK:              int = Field(default=1, ge=1, le=3)
+
 
     # AI + AgentSkills engine implements ADR-0012 §2 — targeted scanning
     # for SAST-weak categories (business logic / authz / multi-step).
@@ -320,6 +470,12 @@ class Settings(BaseSettings):
     # significantly raises precision. Off by default — turn on when
     # operator has quota + wants to cut FPs (task #179).
     AI_ENGINE_VERIFY: bool = False
+    # Selective verification (FEAT-023): when verify is ON, only findings
+    # whose severity is in this comma-separated set get the adversarial
+    # second pass. Default = all severities (unchanged behavior). Narrow to
+    # e.g. "CRITICAL,HIGH" to cut ~2-3x AI time — lower-severity findings are
+    # kept as-is (no scan verdict), skipping their refutation call.
+    AI_ENGINE_VERIFY_SEVERITIES: str = "CRITICAL,HIGH,MEDIUM,LOW"
     # File-level cap; controllers larger than this are split or warned.
     AI_ENGINE_MAX_FILE_CHARS: int = Field(default=40_000, ge=1_000)
 
@@ -327,9 +483,10 @@ class Settings(BaseSettings):
     # A post-processing pass that re-judges TOOL-engine SAST findings
     # (Semgrep / SpotBugs / CodeQL) using call-graph reachability + an
     # adversarial refutation prompt, writing `layer=post_process` verdicts.
-    # Off by default (like AI_ENGINE_VERIFY) — enabled globally here, or
-    # per-scan via the admin /scan `review` flag (which overrides this).
-    AI_FINDING_REVIEW_ENABLED: bool = False
+    # Enabled by default so tool-engine SAST noise (e.g. unrestricted-request-
+    # mapping on error controllers) is FP-filtered on every scan; the admin
+    # /scan `review` flag can still override per-scan.
+    AI_FINDING_REVIEW_ENABLED: bool = True
     # Which tool engines' findings get reviewed. CVE/secret engines
     # (trivy / dependency_check / trufflehog) are intentionally excluded —
     # their "false positive" semantics differ (reachability, not pattern

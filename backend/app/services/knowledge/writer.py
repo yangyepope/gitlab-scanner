@@ -33,6 +33,7 @@ async def upsert_docs(
     service_name: str,
     sha: str,
     docs: list[DiscoveredDoc],
+    project: str = "default",
 ) -> "UpsertReport":
     """Persist (or skip) a batch of discovered docs for one (service, sha).
 
@@ -44,6 +45,7 @@ async def upsert_docs(
     for doc in docs:
         stmt = select(ServiceKnowledgeDocRow).where(
             and_(
+                ServiceKnowledgeDocRow.project == project,
                 ServiceKnowledgeDocRow.service_name == service_name,
                 ServiceKnowledgeDocRow.sha == sha,
                 ServiceKnowledgeDocRow.doc_path == doc.doc_path,
@@ -54,22 +56,32 @@ async def upsert_docs(
         if existing is None:
             session.add(ServiceKnowledgeDocRow(
                 service_name=service_name,
+                project=project,
                 sha=sha,
                 doc_path=doc.doc_path,
                 content=doc.content,
                 content_hash=doc.content_hash,
                 source=doc.source,
+                classification=doc.classification,
                 classification_reason=doc.classification_reason,
                 classifier_prompt_version=doc.classifier_prompt_version,
+                human_edited=False,
                 created_at=now,
             ))
             inserted += 1
+            continue
+
+        # An operator edited this doc via the admin API — manual edit wins,
+        # re-ingestion leaves content/classification untouched (FEAT-018).
+        if existing.human_edited:
+            skipped += 1
             continue
 
         if (
             existing.content_hash == doc.content_hash
             and existing.classifier_prompt_version == doc.classifier_prompt_version
             and existing.source == doc.source
+            and existing.classification == doc.classification
         ):
             # Already exactly the same — leave it alone.
             skipped += 1
@@ -80,6 +92,7 @@ async def upsert_docs(
         existing.content = doc.content
         existing.content_hash = doc.content_hash
         existing.source = doc.source
+        existing.classification = doc.classification
         existing.classification_reason = doc.classification_reason
         existing.classifier_prompt_version = doc.classifier_prompt_version
         updated += 1

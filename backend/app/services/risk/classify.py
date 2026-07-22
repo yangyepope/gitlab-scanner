@@ -24,9 +24,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.db.models import ServiceInterfaceRow
+from app.services.engines._base import accumulate_usage
 from app.services.knowledge.context import build_ai_context
 from app.services.risk.classifier import (
-    PROMPT_VERSION,
+    CLASSIFY_VERSION,
     CompositeRiskClassifier,
     RiskClassifier,
 )
@@ -46,6 +47,10 @@ class RiskReport:
     classified: int = 0     # newly classified this run
     skipped_resume: int = 0  # already done in a prior run
     failed: int = 0         # LLM/parse failures (still recorded + defaulted)
+    # LLM cost observability (FEAT-009) — token usage across classify calls.
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    model: str | None = None
 
 
 class InterfaceRiskClassifier:
@@ -77,10 +82,14 @@ class InterfaceRiskClassifier:
         service_name: str,
         sha: str,
         code_root: Path,
+        project: str = "default",
     ) -> RiskReport:
         interfaces = list((await session.scalars(
             select(ServiceInterfaceRow)
-            .where(ServiceInterfaceRow.service_name == service_name)
+            .where(
+                ServiceInterfaceRow.service_name == service_name,
+                ServiceInterfaceRow.project == project,
+            )
             .order_by(ServiceInterfaceRow.id)
         )).all())
         report = RiskReport(total=len(interfaces))
@@ -89,9 +98,15 @@ class InterfaceRiskClassifier:
 
         done = await fetch_done_risk_classifications(
             session, service_name=service_name, sha=sha,
-            prompt_version=PROMPT_VERSION,
+            prompt_version=CLASSIFY_VERSION,
         )
-        todo = [i for i in interfaces if i.id not in done]
+        # Skip already-done (resume) AND human-locked interfaces — an
+        # operator-edited business profile must not be clobbered by the AI
+        # classifier (FEAT-022, parity with knowledge-doc human_edited).
+        todo = [
+            i for i in interfaces
+            if i.id not in done and not i.human_locked
+        ]
         report.skipped_resume = len(interfaces) - len(todo)
         if not todo:
             return report
@@ -100,7 +115,7 @@ class InterfaceRiskClassifier:
         # maximizes Claude prompt-cache hits.
         try:
             biz_ctx = await build_ai_context(
-                session, service_name=service_name, sha=sha,
+                session, service_name=service_name, sha=sha, project=project,
             )
         except Exception:
             logger.exception("risk: build_ai_context failed; using empty context")
@@ -134,6 +149,7 @@ class InterfaceRiskClassifier:
 
         # Classify concurrently, but write results sequentially so the
         # session isn't touched from multiple tasks at once.
+        usage_acc = {"input": 0, "output": 0, "model": None}
         tasks = [asyncio.create_task(classify_one(i)) for i in todo]
         for fut in asyncio.as_completed(tasks):
             iface, result = await fut
@@ -142,14 +158,21 @@ class InterfaceRiskClassifier:
             )
             await record_risk_classification_attempt(
                 session, service_name=service_name, sha=sha,
-                interface_id=iface.id, prompt_version=PROMPT_VERSION,
+                interface_id=iface.id, prompt_version=CLASSIFY_VERSION,
                 outcome="failed" if result.failed else "completed",
+                project=project,
+            )
+            accumulate_usage(
+                usage_acc, result.input_tokens, result.output_tokens, result.model,
             )
             if result.failed:
                 report.failed += 1
             else:
                 report.classified += 1
 
+        report.input_tokens = usage_acc["input"] or None
+        report.output_tokens = usage_acc["output"] or None
+        report.model = usage_acc["model"]
         return report
 
 

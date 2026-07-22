@@ -226,13 +226,15 @@ async def test_composite_falls_back_to_llm() -> None:
 # ── classify_candidates (batch + filter) ─────────────────────────────
 
 
-async def test_classify_candidates_keeps_only_ai_context() -> None:
-    """Verify the batch helper drops non-ai_context decisions."""
+async def test_classify_candidates_keeps_non_skip_with_classification() -> None:
+    """FEAT-018: the batch helper drops only `skip`; ai_context AND user_doc
+    are kept, each carrying its `classification` (visibility). AI-feeding is
+    decided later by classification, not here."""
     candidates = [
-        _cand("LICENSE.md"),                  # prefilter → skip
-        _cand("CHANGELOG.md"),                # prefilter → skip
-        _cand("docs/domain.md", "biz stuff"),  # LLM → ai_context
-        _cand("docs/howto.md"),                # LLM → user_doc
+        _cand("LICENSE.md"),                  # prefilter → skip (dropped)
+        _cand("CHANGELOG.md"),                # prefilter → skip (dropped)
+        _cand("docs/domain.md", "biz stuff"),  # LLM → ai_context (kept)
+        _cand("docs/howto.md"),                # LLM → user_doc (kept)
     ]
 
     class _RoutingLLM:
@@ -253,13 +255,14 @@ async def test_classify_candidates_keeps_only_ai_context() -> None:
         concurrency=2,
     )
 
-    # Only the domain doc survives
-    assert len(docs) == 1
-    [doc] = docs
-    assert doc.doc_path == "docs/domain.md"
-    assert doc.source == "ai_detected"
-    assert doc.classification_reason == "domain stuff"
-    assert doc.classifier_prompt_version == PROMPT_VERSION
+    by_path = {d.doc_path: d for d in docs}
+    # skip docs dropped; the two classified docs kept.
+    assert set(by_path) == {"docs/domain.md", "docs/howto.md"}
+    assert by_path["docs/domain.md"].classification == "ai_context"
+    assert by_path["docs/domain.md"].source == "ai_detected"
+    assert by_path["docs/domain.md"].classification_reason == "domain stuff"
+    assert by_path["docs/howto.md"].classification == "user_doc"
+    assert by_path["docs/howto.md"].classifier_prompt_version == PROMPT_VERSION
 
 
 async def test_classify_candidates_empty() -> None:

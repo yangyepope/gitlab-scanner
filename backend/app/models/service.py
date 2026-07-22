@@ -39,6 +39,17 @@ class Service(BaseModel):
     # Used later for cross-service link resolution. Optional at this stage.
     internal_url: str | None = None
 
+    # DAST target base URL (FEAT-033) — the reachable address active DAST
+    # engines hit. Distinct from internal_url (a cluster-internal identifier).
+    # None → no DAST target; the scope gate refuses to scan this service.
+    dast_target_url: str | None = None
+
+    # Multi-project (FEAT-024): which project + manifest group this
+    # service belongs to. Populated when the manifest is assembled from the
+    # DB; None for a plain YAML-loaded service (single-project back-compat).
+    project: str | None = None
+    group: str | None = None
+
 
 class ServiceGroup(BaseModel):
     """A logical group of services that talk to each other.

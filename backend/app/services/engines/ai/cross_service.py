@@ -77,18 +77,23 @@ class CrossServiceResolver:
         *,
         code: str,
         current_service: str,
+        project: str = "default",
     ) -> list[CrossServiceTarget]:
         """Search `code` for known Feign client references; return targets.
 
         Targets are deduped by (target_service, target_interface.id) so
         if the same downstream interface is called from multiple places
-        in the bundle, it appears once.
+        in the bundle, it appears once. All lookups are scoped to `project`
+        so cross-service resolution never crosses a project boundary
+        (FEAT-025 / ADR-0019).
         """
         if not code:
             return []
 
         async with self._sessions() as session:
-            all_feigns, all_methods = await self._load_feign_inventory(session)
+            all_feigns, all_methods = await self._load_feign_inventory(
+                session, project=project
+            )
 
         # Build index: short_name → [FeignInterfaceRow]. Multiple services
         # might have a class with the same short name; we keep them all
@@ -121,6 +126,7 @@ class CrossServiceResolver:
                         target_service=f.target_service,
                         http_method=method.http_method,
                         path=method.path,
+                        project=project,
                     )
                     if target_iface is None:
                         logger.debug(
@@ -153,10 +159,11 @@ class CrossServiceResolver:
     # ── internals ────────────────────────────────────────────────
 
     async def _load_feign_inventory(
-        self, session: AsyncSession
+        self, session: AsyncSession, *, project: str = "default",
     ) -> tuple[list[ServiceFeignInterfaceRow], list[ServiceFeignMethodRow]]:
         feigns = (await session.scalars(
             select(ServiceFeignInterfaceRow)
+            .where(ServiceFeignInterfaceRow.project == project)
         )).all()
         methods = (await session.scalars(
             select(ServiceFeignMethodRow)
@@ -169,12 +176,14 @@ class CrossServiceResolver:
         target_service: str | None,
         http_method: str,
         path: str,
+        project: str = "default",
     ) -> ServiceInterfaceRow | None:
         if not target_service:
             return None
         async with self._sessions() as session:
             stmt = select(ServiceInterfaceRow).where(
                 ServiceInterfaceRow.service_name == target_service,
+                ServiceInterfaceRow.project == project,
                 ServiceInterfaceRow.http_method == http_method,
                 ServiceInterfaceRow.path == path,
             )

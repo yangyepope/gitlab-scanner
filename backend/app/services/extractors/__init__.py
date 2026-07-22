@@ -24,18 +24,22 @@ from .base import (
     ExtractedFeignInterface,
     ExtractedFeignMethod,
     ExtractedInterface,
+    ExtractedOutboundCall,
     Extractor,
 )
 from .feign import FeignExtractor
 from .go import GinExtractor
 from .javascript import ExpressExtractor, NestJsExtractor
+from .outbound import OutboundCallExtractor
 from .python import FastApiExtractor, FlaskExtractor
 from .spring import SpringExtractor
 from .writer import (
     FeignWriteReport,
     InterfaceWriteReport,
+    OutboundWriteReport,
     upsert_feign_interfaces,
     upsert_interfaces,
+    upsert_outbound_calls,
 )
 
 __all__ = [
@@ -43,6 +47,7 @@ __all__ = [
     "ExtractedInterface",
     "ExtractedFeignInterface",
     "ExtractedFeignMethod",
+    "ExtractedOutboundCall",
     "Extractor",
     "FastApiExtractor",
     "FeignExtractor",
@@ -51,7 +56,10 @@ __all__ = [
     "GinExtractor",
     "InterfaceWriteReport",
     "NestJsExtractor",
+    "OutboundCallExtractor",
+    "OutboundWriteReport",
     "SpringExtractor",
     "upsert_feign_interfaces",
     "upsert_interfaces",
+    "upsert_outbound_calls",
 ]

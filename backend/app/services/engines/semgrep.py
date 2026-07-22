@@ -50,6 +50,8 @@ __all__ = [
 class SemgrepEngine:
     """Run `semgrep` against a local code root and produce FindingInput rows."""
 
+    engine_name = ENGINE_NAME   # unified identity (findings.engine == scan_engine_runs)
+
     def __init__(
         self,
         *,
@@ -57,7 +59,7 @@ class SemgrepEngine:
         timeout_seconds: int | None = None,
         optional: bool | None = None,
         runner: SubprocessRunner | None = None,
-        binary: str = "semgrep",
+        binary: str | None = None,
     ) -> None:
         self._rules = rules or list(settings.SEMGREP_RULES)
         self._timeout = float(
@@ -66,7 +68,7 @@ class SemgrepEngine:
         )
         self._optional = optional if optional is not None else settings.SEMGREP_OPTIONAL
         self._runner = runner or default_runner
-        self._binary = binary
+        self._binary = binary or settings.SEMGREP_BINARY
 
     async def scan(self, code_root: Path, *, service_name: str, sha: str | None = None, **_kw) -> ScanResult:
         """Run semgrep against `code_root`. Never raises — returns
